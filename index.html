@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="en" data-mode="z900">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0b0d0b" />
+    <meta
+      name="description"
+      content="Sidagam Nikhil Prasanth — A 66,000-dot interactive WebGL portfolio featuring morphable Kawasaki Z900 and Triumph Tiger 900 point-cloud sculptures."
+    />
+    <title>Nikhil. — Sidagam Nikhil Prasanth | 66,000-Dot Portfolio</title>
+
+    <!-- Fonts: Instrument Serif (logo), Geist (body/headings), Geist Mono (counters/tags/UI) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Geist:wght@300;400;500;600&family=Instrument+Serif:ital@0;1&display=swap"
+      rel="stylesheet"
+    />
+
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#about">Skip to content</a>
+
+    <!-- Full-viewport fixed WebGL canvas for 66,000-dot sculpture + 900 dust particles -->
+    <canvas id="scene-canvas" class="scene-canvas" aria-hidden="true"></canvas>
+
+    <!-- Subtle inline SVG film-grain overlay (opacity: 0.05) -->
+    <svg class="grain-overlay" aria-hidden="true" width="100%" height="100%">
+      <filter id="film-grain">
+        <feTurbulence
+          type="fractalNoise"
+          baseFrequency="0.78"
+          numOctaves="3"
+          stitchTiles="stitch"
+        />
+        <feColorMatrix type="saturate" values="0" />
+      </filter>
+      <rect width="100%" height="100%" filter="url(#film-grain)" />
+    </svg>
+
+    <!-- Loader: 96-dot circular SVG ring + tabular counter (000–100) + label -->
+    <div
+      id="loader"
+      class="loader"
+      role="status"
+      aria-live="polite"
+      aria-label="Loading 66,000 dots"
+    >
+      <div class="loader-ring-wrap">
+        <svg
+          id="loader-ring"
+          class="loader-ring"
+          viewBox="0 0 240 240"
+          width="240"
+          height="240"
+          aria-hidden="true"
+        ></svg>
+        <div class="loader-center">
+          <span id="loader-counter" class="loader-counter">000</span>
+          <span class="loader-label">66,000 dots</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Fixed Minimal Header & Floating Nav -->
+    <header class="site-header" id="site-header">
+      <a href="#hero" class="wordmark" aria-label="Nikhil — back to top">Nikhil.</a>
+
+      <nav class="floating-nav" aria-label="Primary navigation">
+        <a href="#about" class="nav-link">About</a>
+        <a href="#experience" class="nav-link">Experience</a>
+        <a href="#projects" class="nav-link">Projects</a>
+        <a href="#skills" class="nav-link">Skills</a>
+        <a href="#contact" class="nav-link">Contact</a>
+      </nav>
+
+      <a
+        href="https://github.com/SNikhil2645"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="header-gh"
+        aria-label="GitHub Profile"
+      >
+        <span>GitHub</span>
+        <span class="arrow" aria-hidden="true">↗</span>
+      </a>
+    </header>
+
+    <main>
+      <!-- Full-screen Interactive Hero -->
+      <section id="hero" class="hero" aria-label="Interactive 3D portfolio hero">
+        <!-- Midline left & right editorial typography -->
+        <div class="hero-midline">
+          <div class="hero-left">
+            <h1 class="hero-name">Sidagam Nikhil Prasanth</h1>
+            <p class="hero-spec" id="hero-spec">
+              <span class="spec-dot" aria-hidden="true"></span>
+              <span id="hero-spec-text">Kawasaki Z900 · Exposed Trellis · 948cc</span>
+            </p>
+          </div>
+
+          <div class="hero-right">
+            <p class="hero-tagline">BCA Student • Builder • Operations</p>
+            <p class="hero-sub">Rajahmundry · Full-Stack, AI &amp; Data</p>
+          </div>
+        </div>
+
+        <!-- Bottom bar: bike switcher pill (left), hint (center), motion toggle / scroll cue (right) -->
+        <div class="hero-bottom">
+          <div class="hero-controls-left">
+            <div class="switcher" role="group" aria-label="Switch 3D motorcycle sculpture">
+              <span class="switcher-thumb" aria-hidden="true"></span>
+              <button
+                type="button"
+                id="btn-z900"
+                class="switcher-btn is-active"
+                aria-pressed="true"
+                data-bike="z900"
+              >
+                <span class="btn-indicator" aria-hidden="true"></span>
+                <span>Z900</span>
+              </button>
+              <button
+                type="button"
+                id="btn-tiger"
+                class="switcher-btn"
+                aria-pressed="false"
+                data-bike="tiger"
+              >
+                <span class="btn-indicator" aria-hidden="true"></span>
+                <span>Tiger 900</span>
+              </button>
+            </div>
+          </div>
+
+          <p class="hero-hint" aria-hidden="true">
+            <span class="hint-line"></span>
+            <span id="hero-hint-text">Move the light</span>
+            <span class="hint-line"></span>
+          </p>
+
+          <div class="hero-controls-right">
+            <button
+              type="button"
+              id="btn-motion-toggle"
+              class="motion-btn"
+              aria-label="Pause ambient 3D motion"
+            >
+              <svg class="motion-icon icon-pause" width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                <rect x="2" y="2" width="2.8" height="8" rx="0.8" />
+                <rect x="7.2" y="2" width="2.8" height="8" rx="0.8" />
+              </svg>
+              <svg class="motion-icon icon-play" width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                <path d="M3 2.1L10 6L3 9.9V2.1Z" />
+              </svg>
+              <span id="motion-label">Pause</span>
+            </button>
+            <a href="#about" class="scroll-cue" aria-label="Scroll to About section">
+              <span>Scroll</span>
+              <span class="scroll-arrow" aria-hidden="true">↓</span>
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- Content Wrapper (Liquid glassmorphism sections below hero) -->
+      <div class="content-flow">
+        <!-- ABOUT -->
+        <section id="about" class="section reveal">
+          <div class="section-head">
+            <span class="section-index">01</span>
+            <h2 class="section-title">About</h2>
+            <p class="section-lead">
+              Building real-world projects, exploring cloud &amp; data, and turning ideas into working products.
+            </p>
+          </div>
+
+          <div class="about-grid">
+            <article class="glass-card about-bio">
+              <p class="bio-quote">“Learning by building, one project at a time.”</p>
+              <p class="bio-body">
+                I’m <strong>Sidagam Nikhil Prasanth</strong>, a Bachelor of Computer Applications student at
+                Aditya Degree College, Rajahmundry (2024–2027 batch). My work sits at the intersection of
+                full-stack web engineering, AI/LLM applications, data science fundamentals, and calm,
+                customer-focused retail operations.
+              </p>
+
+              <div class="domain-grid">
+                <div class="domain-item">
+                  <span class="domain-label">Full-Stack Web</span>
+                  <span class="domain-detail">React, Node.js, Socket.IO, real-time systems</span>
+                </div>
+                <div class="domain-item">
+                  <span class="domain-label">Data &amp; Analytics</span>
+                  <span class="domain-detail">Python, Excel, Power BI, visualization</span>
+                </div>
+                <div class="domain-item">
+                  <span class="domain-label">Cloud &amp; DevOps</span>
+                  <span class="domain-detail">AWS fundamentals, Linux, CI/CD basics</span>
+                </div>
+                <div class="domain-item">
+                  <span class="domain-label">Mobile</span>
+                  <span class="domain-detail">Kotlin, Jetpack Compose, Android native</span>
+                </div>
+              </div>
+            </article>
+
+            <aside class="glass-card about-facts" aria-label="Profile details">
+              <dl class="facts-list">
+                <div class="fact-row">
+                  <dt>Name</dt>
+                  <dd>Sidagam Nikhil Prasanth</dd>
+                </div>
+                <div class="fact-row">
+                  <dt>Education</dt>
+                  <dd>
+                    BCA · Aditya Degree College<br />
+                    <span class="muted">Rajahmundry · 2024–2027 batch</span>
+                  </dd>
+                </div>
+                <div class="fact-row">
+                  <dt>Languages</dt>
+                  <dd>English, Hindi, Telugu</dd>
+                </div>
+                <div class="fact-row">
+                  <dt>Focus</dt>
+                  <dd>Full-stack web, AI/LLM apps, data science &amp; operations</dd>
+                </div>
+                <div class="fact-row">
+                  <dt>Machine</dt>
+                  <dd class="mono-inline">66,000 dots · WebGL2</dd>
+                </div>
+              </dl>
+            </aside>
+          </div>
+        </section>
+
+        <!-- EXPERIENCE -->
+        <section id="experience" class="section reveal">
+          <div class="section-head">
+            <span class="section-index">02</span>
+            <h2 class="section-title">Experience</h2>
+            <p class="section-lead">
+              Hands-on composure, accuracy, and human problem-solving in high-volume operations.
+            </p>
+          </div>
+
+          <article class="glass-card experience-card">
+            <div class="exp-header">
+              <div>
+                <h3 class="exp-role">Part-Time Cashier &amp; Store Operations</h3>
+                <p class="exp-company">DMart</p>
+              </div>
+              <span class="tag-pill">Retail Operations</span>
+            </div>
+
+            <ul class="exp-list">
+              <li>
+                Managed high-volume billing transactions, point-of-sale accuracy, cash reconciliation,
+                and front-end customer issue resolution in a fast-paced retail environment.
+              </li>
+              <li>
+                Built strong communication, composure under pressure, and problem-solving skills
+                applicable to both technical and client-facing roles.
+              </li>
+            </ul>
+          </article>
+        </section>
+
+        <!-- FEATURED PROJECTS -->
+        <section id="projects" class="section reveal">
+          <div class="section-head">
+            <span class="section-index">03</span>
+            <h2 class="section-title">Featured Projects</h2>
+            <p class="section-lead">
+              Real-time multiplayer platforms, AI tools, automation bots, and competition portals.
+            </p>
+          </div>
+
+          <div class="projects-grid">
+            <!-- 1. CINCO Quiz Portal -->
+            <article class="glass-card project-card">
+              <div class="project-top">
+                <span class="project-num">01</span>
+                <a
+                  href="https://cinco-quiz.vercel.app"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="project-link"
+                >
+                  Live Demo <span aria-hidden="true">↗</span>
+                </a>
+              </div>
+              <h3 class="project-title">CINCO Quiz Portal</h3>
+              <p class="project-desc">
+                Designed the UI/UX flow, scoring logic, and front-end implementation for a real-time
+                multiplayer quiz competition platform featuring streaks, power-ups, live leaderboards,
+                glassmorphism UI, and full WebSocket sync across players.
+              </p>
+              <div class="tag-row">
+                <span class="tag">React</span>
+                <span class="tag">Vite</span>
+                <span class="tag">Node.js</span>
+                <span class="tag">Socket.IO</span>
+                <span class="tag">MongoDB</span>
+              </div>
+            </article>
+
+            <!-- 2. Tecxel -->
+            <article class="glass-card project-card">
+              <div class="project-top">
+                <span class="project-num">02</span>
+                <span class="project-status">Event Platform</span>
+              </div>
+              <h3 class="project-title">Tecxel</h3>
+              <p class="project-desc">
+                Built a competitive typing event web platform engineered with a clean distraction-free
+                layout, responsive interaction flow, and real-time progress tracking for live participants.
+              </p>
+              <div class="tag-row">
+                <span class="tag">JavaScript</span>
+                <span class="tag">HTML/CSS</span>
+                <span class="tag">Real-Time UI</span>
+              </div>
+            </article>
+
+            <!-- 3. Personal Voice & Text AI Tutor -->
+            <article class="glass-card project-card">
+              <div class="project-top">
+                <span class="project-num">03</span>
+                <span class="project-status is-dev">In Development</span>
+              </div>
+              <h3 class="project-title">Personal Voice &amp; Text AI Tutor</h3>
+              <p class="project-desc">
+                Layered architecture featuring speech I/O, conversation manager, persistent memory,
+                Gemini API integration, and local LLM execution via Ollama — presented through a
+                lightweight floating overlay bubble.
+              </p>
+              <div class="tag-row">
+                <span class="tag">Python</span>
+                <span class="tag">Gemini API</span>
+                <span class="tag">Ollama</span>
+                <span class="tag">Speech I/O</span>
+              </div>
+            </article>
+
+            <!-- 4. Studio Karya (from GitHub README) -->
+            <article class="glass-card project-card">
+              <div class="project-top">
+                <span class="project-num">04</span>
+                <a
+                  href="https://snikhil2645.github.io"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="project-link"
+                >
+                  Live Site <span aria-hidden="true">↗</span>
+                </a>
+              </div>
+              <h3 class="project-title">Studio Karya</h3>
+              <p class="project-desc">
+                Hackathon-winning portfolio website crafted from scratch under time pressure, featuring
+                clean editorial layout, smooth scroll animations, and responsive precision.
+              </p>
+              <div class="tag-row">
+                <span class="tag">HTML</span>
+                <span class="tag">CSS</span>
+                <span class="tag">JavaScript</span>
+                <span class="tag">Hackathon Winner</span>
+              </div>
+            </article>
+
+            <!-- 5. SafaPix (from GitHub README) -->
+            <article class="glass-card project-card">
+              <div class="project-top">
+                <span class="project-num">05</span>
+                <span class="project-status">AI Imaging</span>
+              </div>
+              <h3 class="project-title">SafaPix</h3>
+              <p class="project-desc">
+                AI-powered image processing and enhancement tool implementing noise reduction,
+                color correction, and an automated upscaling pipeline.
+              </p>
+              <div class="tag-row">
+                <span class="tag">Python</span>
+                <span class="tag">Image Processing</span>
+                <span class="tag">AI Pipeline</span>
+              </div>
+            </article>
+
+            <!-- 6. Shadow Bot (from GitHub README) -->
+            <article class="glass-card project-card">
+              <div class="project-top">
+                <span class="project-num">06</span>
+                <span class="project-status">Automation</span>
+              </div>
+              <h3 class="project-title">Shadow Bot</h3>
+              <p class="project-desc">
+                Discord automation bot built for community server management with moderation tools,
+                utility commands, and reliable asynchronous event handling.
+              </p>
+              <div class="tag-row">
+                <span class="tag">Python</span>
+                <span class="tag">Discord Bot</span>
+                <span class="tag">Event Handling</span>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- SKILLS & CURRENTLY LEARNING -->
+        <section id="skills" class="section reveal">
+          <div class="section-head">
+            <span class="section-index">04</span>
+            <h2 class="section-title">Technical &amp; Core Skills</h2>
+            <p class="section-lead">
+              Combined capabilities across software engineering, real-time web systems, data analysis, and operations.
+            </p>
+          </div>
+
+          <div class="skills-grid">
+            <div class="glass-card skill-group">
+              <h3 class="skill-heading">Programming</h3>
+              <div class="tag-row">
+                <span class="tag">Python</span>
+                <span class="tag">C</span>
+                <span class="tag">JavaScript</span>
+                <span class="tag">Java</span>
+                <span class="tag">Kotlin</span>
+                <span class="tag">PHP</span>
+              </div>
+            </div>
+
+            <div class="glass-card skill-group">
+              <h3 class="skill-heading">Web &amp; Frontend</h3>
+              <div class="tag-row">
+                <span class="tag">HTML</span>
+                <span class="tag">CSS</span>
+                <span class="tag">React</span>
+                <span class="tag">Vite</span>
+                <span class="tag">DOM</span>
+                <span class="tag">Glassmorphism UI</span>
+                <span class="tag">Framer Motion</span>
+                <span class="tag">Zustand</span>
+              </div>
+            </div>
+
+            <div class="glass-card skill-group">
+              <h3 class="skill-heading">Backend, Real-Time &amp; DB</h3>
+              <div class="tag-row">
+                <span class="tag">Node.js</span>
+                <span class="tag">Express</span>
+                <span class="tag">Socket.IO</span>
+                <span class="tag">MongoDB</span>
+                <span class="tag">PostgreSQL</span>
+                <span class="tag">Prisma</span>
+              </div>
+            </div>
+
+            <div class="glass-card skill-group">
+              <h3 class="skill-heading">Data &amp; AI</h3>
+              <div class="tag-row">
+                <span class="tag">Machine Learning</span>
+                <span class="tag">Data Science (Python)</span>
+                <span class="tag">Data Analysis</span>
+                <span class="tag">Gemini API</span>
+                <span class="tag">Ollama</span>
+                <span class="tag">Power BI</span>
+                <span class="tag">Data Visualization</span>
+              </div>
+            </div>
+
+            <div class="glass-card skill-group">
+              <h3 class="skill-heading">Tools, Cloud &amp; Mobile</h3>
+              <div class="tag-row">
+                <span class="tag">AWS</span>
+                <span class="tag">Linux</span>
+                <span class="tag">Jetpack Compose</span>
+                <span class="tag">Microsoft Excel</span>
+                <span class="tag">Git / GitHub</span>
+                <span class="tag">VS Code</span>
+                <span class="tag">Vercel / Render</span>
+                <span class="tag">Windows Troubleshooting</span>
+              </div>
+            </div>
+
+            <div class="glass-card skill-group">
+              <h3 class="skill-heading">Core &amp; Soft Skills</h3>
+              <div class="tag-row">
+                <span class="tag">Customer Service</span>
+                <span class="tag">Communication</span>
+                <span class="tag">Operations</span>
+                <span class="tag">Problem-Solving</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Currently Learning strip (from GitHub README) -->
+          <div class="glass-card learning-strip">
+            <div class="learning-head">
+              <span class="section-index">NOW</span>
+              <h3 class="learning-title">Currently Learning</h3>
+            </div>
+            <div class="learning-grid">
+              <div class="learning-item">
+                <span class="learning-name">AWS Cloud Practitioner</span>
+                <span class="learning-meta">Exam prep &amp; hands-on labs</span>
+              </div>
+              <div class="learning-item">
+                <span class="learning-name">Power BI / Data Visualization</span>
+                <span class="learning-meta">Tata Forage consulting program</span>
+              </div>
+              <div class="learning-item">
+                <span class="learning-name">Full-Stack with Prisma</span>
+                <span class="learning-meta">ORM, migrations &amp; PostgreSQL</span>
+              </div>
+              <div class="learning-item">
+                <span class="learning-name">Android with Jetpack Compose</span>
+                <span class="learning-meta">Kotlin &amp; Material Design 3</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- CONTACT FOOTER -->
+        <footer id="contact" class="section footer reveal">
+          <div class="glass-card contact-card">
+            <div class="contact-main">
+              <span class="section-index">05 · Contact</span>
+              <h2 class="contact-title">Let’s build something precise.</h2>
+              <p class="contact-sub">
+                Open to internships, full-stack &amp; data collaborations, and operational roles.
+              </p>
+            </div>
+
+            <div class="contact-links">
+              <a
+                href="https://github.com/SNikhil2645"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="contact-pill is-primary"
+              >
+                <span class="pill-label">GitHub</span>
+                <span class="pill-value">github.com/SNikhil2645 ↗</span>
+              </a>
+
+              <div class="contact-pill is-placeholder" aria-label="Email placeholder">
+                <span class="pill-label">Email (placeholder)</span>
+                <button type="button" id="copy-email" class="pill-copy-btn">
+                  <span id="email-text">your.email@example.com</span>
+                  <span class="copy-badge" id="copy-badge">Copy</span>
+                </button>
+              </div>
+
+              <div class="contact-pill is-placeholder" aria-label="LinkedIn placeholder">
+                <span class="pill-label">LinkedIn (placeholder)</span>
+                <span class="pill-value muted">linkedin.com/in/your-profile</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="footer-meta">
+            <span class="wordmark footer-logo">Nikhil.</span>
+            <p class="footer-note">
+              Sidagam Nikhil Prasanth · 66,000 procedural WebGL dots · Z900 &amp; Tiger 900
+            </p>
+            <a href="#hero" class="back-top">Back to top ↑</a>
+          </div>
+        </footer>
+      </div>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
