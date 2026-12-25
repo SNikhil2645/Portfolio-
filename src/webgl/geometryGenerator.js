@@ -42,23 +42,23 @@ export const PART_BUDGETS = [
 ];
 
 /**
- * Exploded isometric/side-profile offsets + staggered assembly windows (scroll 0 -> 1).
- * 0.00-0.20: hold cleanly separated with subtle ambient micro-drift & guide lines.
- * 0.20-0.75: staggered eased inward assembly:
- *            Core frame (3) & engine (5) lock FIRST,
- *            then tank (4) & seat/tail (6),
- *            then rear swingarm/wheel (7) & forks (1),
- *            then front wheel (0) & headlight/handlebars/mirrors (2).
+ * Exploded isometric/side-profile offsets + full-document staggered assembly windows (0 -> 1):
+ *   0.00-0.15 (Hero):       Wide exploded blueprint view floating cleanly in 3D space
+ *   0.15-0.35 (About):      Core trellis frame (3) & engine/exhaust (5) lock in
+ *   0.35-0.55 (Experience): Fuel tank/shrouds (4) & seat/tail (6) lock in
+ *   0.55-0.75 (Projects):   Rear wheel/swingarm (7), forks (1), cockpit (2), front wheel (0) converge
+ *   0.75-0.90 (Skills):     Flowing micro-parts (nuts, bolts, washers, chain links, plate, levers, mirrors) snap in
+ *   0.90-1.00 (Contact):    100% locked sharp and cleanly illuminated behind Contact
  */
 export const PART_DEFS = [
-  { id: 0, name: 'Front Wheel',      offset: [ 1.08, -0.46,  0.28], win: [0.46, 0.75], anchor: [ 1.34, -0.34, 0.0] },
-  { id: 1, name: 'Front Forks',      offset: [ 0.62,  0.46,  0.14], win: [0.38, 0.70], anchor: [ 1.08,  0.12, 0.0] },
-  { id: 2, name: 'Cockpit & Lights', offset: [ 0.58,  0.96, -0.24], win: [0.48, 0.75], anchor: [ 0.96,  0.66, 0.0] },
-  { id: 3, name: 'Trellis Frame',    offset: [ 0.00,  0.16,  0.00], win: [0.20, 0.48], anchor: [ 0.16,  0.18, 0.0] },
-  { id: 4, name: 'Fuel Tank',        offset: [ 0.10,  0.88,  0.20], win: [0.30, 0.60], anchor: [ 0.24,  0.56, 0.0] },
-  { id: 5, name: 'Engine & Exhaust', offset: [ 0.02, -0.76, -0.18], win: [0.22, 0.52], anchor: [ 0.08, -0.28, 0.0] },
-  { id: 6, name: 'Seat & Tail',      offset: [-0.74,  0.68, -0.16], win: [0.32, 0.63], anchor: [-0.94,  0.58, 0.0] },
-  { id: 7, name: 'Rear Assembly',    offset: [-0.96, -0.46,  0.22], win: [0.40, 0.72], anchor: [-1.18, -0.30, 0.0] },
+  { id: 0, name: 'Front Wheel',      offset: [ 1.18, -0.44,  0.34], win: [0.60, 0.75], anchor: [ 1.34, -0.34, 0.0] },
+  { id: 1, name: 'Front Forks',      offset: [ 0.68,  0.48,  0.18], win: [0.57, 0.72], anchor: [ 1.08,  0.12, 0.0] },
+  { id: 2, name: 'Cockpit & Lights', offset: [ 0.66,  0.98, -0.28], win: [0.59, 0.74], anchor: [ 0.96,  0.66, 0.0] },
+  { id: 3, name: 'Trellis Frame',    offset: [ 0.00,  0.16,  0.00], win: [0.15, 0.30], anchor: [ 0.16,  0.18, 0.0] },
+  { id: 4, name: 'Fuel Tank',        offset: [ 0.10,  0.92,  0.22], win: [0.35, 0.50], anchor: [ 0.24,  0.56, 0.0] },
+  { id: 5, name: 'Engine & Exhaust', offset: [ 0.04, -0.78, -0.20], win: [0.18, 0.35], anchor: [ 0.08, -0.28, 0.0] },
+  { id: 6, name: 'Seat & Tail',      offset: [-0.82,  0.72, -0.18], win: [0.38, 0.55], anchor: [-0.94,  0.58, 0.0] },
+  { id: 7, name: 'Rear Assembly',    offset: [-1.06, -0.46,  0.26], win: [0.55, 0.70], anchor: [-1.18, -0.30, 0.0] },
 ];
 
 // Deterministic Mulberry32 PRNG
@@ -1204,10 +1204,308 @@ function buildTiger900(rng) {
 }
 
 /**
+ * Dedicated flowing micro-parts layer:
+ *   Hex nuts, bolts, washers, mirrors, license/number plate, brake & clutch levers,
+ *   footpegs, radiator guard lattice, individual chain links, and small fairing plates.
+ *
+ * Each vertex carries its own local offset from its part centroid so the vertex shader
+ * can tumble the real 3D mechanical part along a curved arc path from viewport edges
+ * straight onto its exact mounting point between scroll 0.66-0.90 (and lightly earlier).
+ */
+function buildMicroParts() {
+  const rng = createRng(7770900);
+  const items = []; // { ptsZ, ptsT, centerZ, centerT, roleZ, roleT, scatter, arc, axis, win, size }
+
+  const makeHexBolt = (radius = 0.032, length = 0.048) => {
+    const pts = [];
+    // Hexagonal head ring (front + back)
+    for (let i = 0; i < 6; i++) {
+      const a0 = (i / 6) * Math.PI * 2;
+      const a1 = ((i + 1) / 6) * Math.PI * 2;
+      for (let k = 0; k < 5; k++) {
+        const t = k / 5;
+        const x = lerp(Math.cos(a0), Math.cos(a1), t) * radius;
+        const y = lerp(Math.sin(a0), Math.sin(a1), t) * radius;
+        pts.push([x, y, length * 0.4]);
+        pts.push([x, y, length * 0.1]);
+      }
+    }
+    // Threaded shank rings
+    for (let r = 0; r < 3; r++) {
+      const z = lerp(-length * 0.55, 0, r / 2);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        pts.push([Math.cos(a) * radius * 0.56, Math.sin(a) * radius * 0.56, z]);
+      }
+    }
+    return pts;
+  };
+
+  const makeWasher = (rOut = 0.040, rIn = 0.022) => {
+    const pts = [];
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2;
+      pts.push([Math.cos(a) * rOut, Math.sin(a) * rOut, 0]);
+      pts.push([Math.cos(a) * rIn, Math.sin(a) * rIn, 0]);
+    }
+    return pts;
+  };
+
+  const makeChainLink = (len = 0.072, w = 0.024) => {
+    const pts = [];
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const sx = Math.cos(a) * (len * 0.55);
+      const sy = Math.sin(a) * (w * 0.55) * (0.72 + 0.28 * Math.abs(Math.cos(a)));
+      pts.push([sx, sy, -0.012]);
+      pts.push([sx, sy, 0.012]);
+    }
+    return pts;
+  };
+
+  const makePlate = (sx, sy, sz = 0.016, grid = 9) => {
+    const pts = [];
+    // Crisp border perimeter
+    for (let i = 0; i <= grid; i++) {
+      const t = i / grid - 0.5;
+      pts.push([t * sx, -sy * 0.5, 0]);
+      pts.push([t * sx, sy * 0.5, 0]);
+      pts.push([-sx * 0.5, t * sy, 0]);
+      pts.push([sx * 0.5, t * sy, 0]);
+    }
+    // Interior subtle mesh
+    for (let ix = 1; ix < grid; ix += 2) {
+      for (let iy = 1; iy < grid; iy += 2) {
+        pts.push([(ix / grid - 0.5) * sx, (iy / grid - 0.5) * sy, (iy % 2 === 0 ? sz : -sz) * 0.35]);
+      }
+    }
+    return pts;
+  };
+
+  const makeRadiatorGuard = () => {
+    const pts = [];
+    const cols = 12, rows = 8;
+    const h = 0.34, w = 0.50;
+    for (let r = 0; r <= rows; r++) {
+      const y = (r / rows - 0.5) * h;
+      for (let c = 0; c <= cols; c++) {
+        const z = (c / cols - 0.5) * w;
+        if (r === 0 || r === rows || c === 0 || c === cols || (r + c) % 2 === 0) {
+          pts.push([0, y, z]);
+        }
+      }
+    }
+    return pts;
+  };
+
+  const makeLever = (side = 1) => {
+    const pts = [];
+    for (let i = 0; i < 22; i++) {
+      const t = i / 21;
+      const x = t * 0.14;
+      const y = Math.sin(t * Math.PI) * 0.015;
+      const z = side * (t * 0.16 + Math.pow(t, 2) * 0.04);
+      pts.push([x, y, z]);
+      pts.push([x, y + 0.012, z]);
+    }
+    return pts;
+  };
+
+  const makePeg = (side = 1) => {
+    const pts = [];
+    for (let r = 0; r < 6; r++) {
+      const z = side * (r / 5) * 0.14;
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        pts.push([Math.cos(a) * 0.022, Math.sin(a) * 0.022, z]);
+      }
+    }
+    return pts;
+  };
+
+  const makeMirror = (side = 1) => {
+    const pts = [];
+    // Stalk
+    for (let i = 0; i < 12; i++) {
+      const t = i / 11;
+      pts.push([t * 0.04, t * 0.22, side * t * 0.14]);
+    }
+    // Head perimeter + mirror face grid
+    const head = makePlate(0.036, 0.11, 0.015, 7);
+    for (const p of head) {
+      pts.push([0.04 + p[0], 0.23 + p[1], side * 0.18 + p[2]]);
+    }
+    return pts;
+  };
+
+  const randomScatter = (idx, total, preferSide = 0) => {
+    const ang = (idx / Math.max(1, total)) * Math.PI * 2 + (rng() - 0.5) * 0.45;
+    const rad = 2.6 + rng() * 2.2;
+    const sx = preferSide !== 0 ? preferSide * (2.4 + rng() * 2.0) : Math.cos(ang) * rad * 1.15;
+    const sy = Math.sin(ang) * (1.8 + rng() * 1.1);
+    const sz = (rng() - 0.5) * 3.8;
+    return [sx, sy, sz];
+  };
+
+  const randomAxis = () => norm3(rng() - 0.5, rng() - 0.5, rng() - 0.5);
+
+  const pushItem = (ptsZ, centerZ, centerT, roleZ, roleT, win, size = 1.0, ptsT = ptsZ, preferSide = 0) => {
+    const idx = items.length;
+    items.push({
+      ptsZ,
+      ptsT,
+      centerZ,
+      centerT,
+      roleZ,
+      roleT,
+      scatter: randomScatter(idx, 64, preferSide),
+      arc: 0.45 + rng() * 1.15,
+      axis: randomAxis(),
+      win,
+      size,
+      seed: rng(),
+    });
+  };
+
+  // 1. 20 Hex Bolts & Nuts mounting at trellis nodes, calipers, axles, engine covers
+  const boltAnchors = [
+    [[ 0.78,  0.50,  0.19], [ 0.74,  0.38,  0.43], 1.0, 1.0],
+    [[ 0.78,  0.50, -0.19], [ 0.74,  0.38, -0.43], 1.0, 1.0],
+    [[ 0.36,  0.48,  0.27], [ 0.54,  0.04,  0.43], 1.0, 1.0],
+    [[ 0.36,  0.48, -0.27], [ 0.54,  0.04, -0.43], 1.0, 1.0],
+    [[-0.14,  0.32,  0.26], [ 0.14,  0.48,  0.35], 1.0, 1.0],
+    [[-0.14,  0.32, -0.26], [ 0.14,  0.48, -0.35], 1.0, 1.0],
+    [[-0.46, -0.24,  0.24], [-0.48, -0.20,  0.24], 1.0, 1.0],
+    [[-0.46, -0.24, -0.24], [-0.48, -0.20, -0.24], 1.0, 1.0],
+    [[ 0.40,  0.04,  0.27], [ 0.24, -0.38,  0.44], 1.0, 1.0],
+    [[ 0.40,  0.04, -0.27], [ 0.24, -0.38, -0.44], 1.0, 1.0],
+    [[ 1.32, -0.36,  0.18], [ 1.42, -0.26,  0.17], 0.0, 0.0],
+    [[ 1.32, -0.36, -0.18], [ 1.42, -0.26, -0.17], 0.0, 0.0],
+    [[-1.32, -0.34,  0.24], [-1.42, -0.32,  0.22], 0.0, 0.0],
+    [[-1.32, -0.34, -0.24], [-1.42, -0.32, -0.22], 0.0, 0.0],
+    [[ 1.16, -0.34,  0.16], [ 1.24, -0.24,  0.15], 0.0, 0.0],
+    [[ 1.16, -0.34, -0.16], [ 1.24, -0.24, -0.15], 0.0, 0.0],
+    [[-0.04, -0.36,  0.32], [-0.02, -0.28,  0.27], 0.0, 0.0],
+    [[ 0.06, -0.34, -0.31], [ 0.06, -0.26, -0.26], 0.0, 0.0],
+    [[ 0.84,  0.54,  0.20], [ 0.84,  0.72,  0.19], 2.0, 2.0],
+    [[ 0.84,  0.54, -0.20], [ 0.84,  0.72, -0.19], 2.0, 2.0],
+  ];
+  const hexGeo = makeHexBolt(0.036, 0.052);
+  for (let i = 0; i < boltAnchors.length; i++) {
+    const [cz, ct, rz, rt] = boltAnchors[i];
+    const start = 0.66 + (i / boltAnchors.length) * 0.14;
+    pushItem(hexGeo, cz, ct, rz, rt, [start, Math.min(0.90, start + 0.13)], 1.18);
+  }
+
+  // 2. 10 Annular Washers
+  const washerGeo = makeWasher(0.044, 0.022);
+  for (let i = 0; i < 10; i++) {
+    const [cz, ct] = boltAnchors[i % boltAnchors.length];
+    const start = 0.69 + (i / 10) * 0.12;
+    pushItem(washerGeo, [cz[0], cz[1], cz[2] * 1.05], [ct[0], ct[1], ct[2] * 1.05], 2.0, 2.0, [start, Math.min(0.90, start + 0.11)], 1.05);
+  }
+
+  // 3. 14 Individual Chain Links streaming along the left-side drive chain
+  const linkGeo = makeChainLink(0.078, 0.028);
+  for (let i = 0; i < 14; i++) {
+    const t = i / 13;
+    const upper = i % 2 === 0;
+    const cz = [lerp(-0.38, -1.30, t), upper ? lerp(-0.22, -0.19, t) : lerp(-0.34, -0.49, t), -0.245];
+    const ct = [lerp(-0.40, -1.40, t), upper ? lerp(-0.18, -0.16, t) : lerp(-0.30, -0.47, t), -0.215];
+    const start = 0.68 + t * 0.11;
+    pushItem(linkGeo, cz, ct, 0.0, 1.0, [start, Math.min(0.90, start + 0.12)], 1.02, linkGeo, -1);
+  }
+
+  // 4. Radiator Guard Lattice
+  const guardGeo = makeRadiatorGuard();
+  pushItem(guardGeo, [0.72, -0.05, 0], [0.72, 0.08, 0], 1.0, 1.0, [0.73, 0.87], 1.04, guardGeo, 1);
+
+  // 5. Rear License / Number Plate (crisp framed plate facing rearward)
+  const plateClean = [];
+  for (let i = 0; i <= 8; i++) {
+    const ty = (i / 8 - 0.5) * 0.17;
+    for (let j = 0; j <= 8; j++) {
+      const tz = (j / 8 - 0.5) * 0.22;
+      if (i === 0 || i === 8 || j === 0 || j === 8 || (i % 2 === 0 && j % 2 === 0)) {
+        plateClean.push([ty * 0.25, ty * 0.97, tz]);
+      }
+    }
+  }
+  pushItem(plateClean, [-1.62, 0.26, 0], [-1.76, 0.16, 0], 2.0, 2.0, [0.76, 0.90], 1.12, plateClean, -1);
+
+  // 6. Left & Right Brake / Clutch Levers
+  pushItem(makeLever(1), [0.76, 0.71, 0.48], [0.76, 0.97, 0.52], 0.0, 0.0, [0.74, 0.88], 1.08, makeLever(1), 1);
+  pushItem(makeLever(-1), [0.76, 0.71, -0.48], [0.76, 0.97, -0.52], 0.0, 0.0, [0.74, 0.88], 1.08, makeLever(-1), 1);
+
+  // 7. Footpegs (rider + pillion)
+  pushItem(makePeg(1), [-0.54, -0.28, 0.30], [-0.40, -0.24, 0.30], 0.0, 0.0, [0.72, 0.86], 1.08);
+  pushItem(makePeg(-1), [-0.54, -0.28, -0.30], [-0.40, -0.24, -0.30], 0.0, 0.0, [0.72, 0.86], 1.08);
+  pushItem(makePeg(1), [-0.88, 0.24, 0.24], [-0.95, 0.18, 0.26], 0.0, 0.0, [0.75, 0.89], 1.05);
+  pushItem(makePeg(-1), [-0.88, 0.24, -0.24], [-0.95, 0.18, -0.26], 0.0, 0.0, [0.75, 0.89], 1.05);
+
+  // 8. Left & Right Mirrors (dramatic flying mirrors settling onto bars)
+  pushItem(makeMirror(1), [0.71, 0.73, 0.45], [0.72, 1.02, 0.50], 0.0, 1.0, [0.76, 0.90], 1.06, makeMirror(1), 1);
+  pushItem(makeMirror(-1), [0.71, 0.73, -0.45], [0.72, 1.02, -0.50], 0.0, 1.0, [0.76, 0.90], 1.06, makeMirror(-1), 1);
+
+  // 9. Small Fairing / Cowling Trim Plates (exhaust heat shields, heel guards, winglets)
+  const trimPlate = makePlate(0.22, 0.09, 0.014, 7);
+  pushItem(trimPlate, [-0.66, -0.45, 0.24], [-0.56, -0.30, 0.24], 1.0, 1.0, [0.73, 0.87], 1.06);
+  pushItem(trimPlate, [-0.60, -0.18, -0.26], [-0.54, -0.14, -0.24], 0.0, 0.0, [0.75, 0.89], 1.04);
+  pushItem(trimPlate, [0.96, 0.28, 0.28], [1.46, 0.52, 0.16], 1.0, 1.0, [0.77, 0.90], 1.08, trimPlate, 1);
+  pushItem(trimPlate, [0.96, 0.28, -0.28], [1.46, 0.52, -0.16], 1.0, 1.0, [0.77, 0.90], 1.08, trimPlate, 1);
+
+  // Flatten into typed arrays
+  let totalVerts = 0;
+  for (const it of items) totalVerts += it.ptsZ.length;
+
+  const localZ = new Float32Array(totalVerts * 3);
+  const localT = new Float32Array(totalVerts * 3);
+  const centerZ = new Float32Array(totalVerts * 3);
+  const centerT = new Float32Array(totalVerts * 3);
+  const scatter = new Float32Array(totalVerts * 3);
+  const axis = new Float32Array(totalVerts * 3);
+  const win = new Float32Array(totalVerts * 2);
+  const roleZ = new Float32Array(totalVerts);
+  const roleT = new Float32Array(totalVerts);
+  const size = new Float32Array(totalVerts);
+  const arc = new Float32Array(totalVerts);
+  const seed = new Float32Array(totalVerts);
+
+  let idx = 0;
+  for (const it of items) {
+    for (let k = 0; k < it.ptsZ.length; k++) {
+      const i3 = idx * 3;
+      const i2 = idx * 2;
+      const pz = it.ptsZ[k];
+      const pt = it.ptsT[k] || pz;
+      localZ[i3] = pz[0]; localZ[i3 + 1] = pz[1]; localZ[i3 + 2] = pz[2];
+      localT[i3] = pt[0]; localT[i3 + 1] = pt[1]; localT[i3 + 2] = pt[2];
+
+      centerZ[i3] = it.centerZ[0]; centerZ[i3 + 1] = it.centerZ[1]; centerZ[i3 + 2] = it.centerZ[2];
+      centerT[i3] = it.centerT[0]; centerT[i3 + 1] = it.centerT[1]; centerT[i3 + 2] = it.centerT[2];
+
+      scatter[i3] = it.scatter[0]; scatter[i3 + 1] = it.scatter[1]; scatter[i3 + 2] = it.scatter[2];
+      axis[i3] = it.axis[0]; axis[i3 + 1] = it.axis[1]; axis[i3 + 2] = it.axis[2];
+
+      win[i2] = it.win[0]; win[i2 + 1] = it.win[1];
+      roleZ[idx] = it.roleZ;
+      roleT[idx] = it.roleT;
+      size[idx] = it.size;
+      arc[idx] = it.arc;
+      seed[idx] = it.seed;
+      idx++;
+    }
+  }
+
+  return { count: totalVerts, localZ, localT, centerZ, centerT, scatter, axis, win, roleZ, roleT, size, arc, seed };
+}
+
+/**
  * Generates paired buffers for:
  *   1. Main 66,000-dot particle cloud (positions, normals, roles, sizes, partIds, seed, ringPos)
  *   2. Matched blueprint wireframe edge layer (morphed & exploded in exact lockstep!)
  *   3. Exploded callout guide lines (connecting each separated part's centroid to its home anchor)
+ *   4. Flowing micro-parts layer (hex nuts, bolts, washers, chain links, plate, levers, mirrors, pegs, guards, trim plates)
  */
 export function generateMotorcycleClouds() {
   const rngZ = createRng(9002026);
@@ -1216,6 +1514,7 @@ export function generateMotorcycleClouds() {
 
   const { writer: z900, wf: wfZ } = buildZ900(rngZ);
   const { writer: tiger, wf: wfT } = buildTiger900(rngT);
+  const microParts = buildMicroParts();
 
   const aSeed = new Float32Array(TOTAL_DOTS);
   const aRingPos = new Float32Array(TOTAL_DOTS * 3);
@@ -1258,9 +1557,8 @@ export function generateMotorcycleClouds() {
   }
 
   // Technical callout guide lines connecting each sub-assembly's home anchor -> current exploded anchor
-  // (2 vertices per part, updated dynamically in shader via uScrollAsm!)
   const guidePos = new Float32Array(PART_COUNT * 2 * 3);
-  const guideEndFlag = new Float32Array(PART_COUNT * 2); // 0 = home anchor, 1 = floating part anchor
+  const guideEndFlag = new Float32Array(PART_COUNT * 2);
   const guidePart = new Float32Array(PART_COUNT * 2);
 
   for (let p = 0; p < PART_COUNT; p++) {
@@ -1285,7 +1583,7 @@ export function generateMotorcycleClouds() {
     tigerNorm: tiger.normal,
     tigerRole: tiger.role,
     tigerSize: tiger.size,
-    partId: z900.partId, // identical slice layout between Z900 & Tiger 900
+    partId: z900.partId,
     seed: aSeed,
     ringPos: aRingPos,
     wireframe: {
@@ -1300,5 +1598,6 @@ export function generateMotorcycleClouds() {
       endFlag: guideEndFlag,
       partId: guidePart,
     },
+    microParts,
   };
 }

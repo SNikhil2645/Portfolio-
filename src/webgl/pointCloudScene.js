@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { PART_COUNT, PART_DEFS, generateMotorcycleClouds } from './geometryGenerator.js';
 
-const DUST_COUNT = 750;
+const DUST_COUNT = 650;
 
-// Shared GLSL snippet so points, blueprint wireframe, and callout guides stay in lockstep
+// Shared GLSL snippet so main bike cloud, wireframe, and callout guides stay in lockstep
 const EXPLODE_GLSL_HELPERS = /* glsl */ `
   uniform float uScrollAsm;
   uniform float uTime;
@@ -72,19 +72,21 @@ const BIKE_VERTEX_SHADER = /* glsl */ `
   uniform float uScaleAdjust;
   uniform vec3 uLightPos;
   uniform float uLightActive;
+  uniform vec3 uCursorLocal;
+  uniform vec3 uCursorDir;
+  uniform float uCursorHover;
   uniform float uLockPulse;
   uniform float uScrollVel;
   uniform float uSpringDisp;
-  uniform float uScrollFade;
 
   varying float vWAccentZ;
   varying float vWAccentT;
   varying float vWLed;
   varying float vWDark;
   varying float vPartId;
-  varying float vExplode;
   varying float vLightHit;
   varying float vRim;
+  varying float vHoverGlint;
   varying float vLockWave;
   varying float vDepth;
   varying float vAlpha;
@@ -93,13 +95,12 @@ const BIKE_VERTEX_SHADER = /* glsl */ `
   ${EXPLODE_GLSL_HELPERS}
 
   void main() {
-    // 1. Smooth intro transition from 96-dot loader ring into current scroll state
     float introDelay = aSeed * 0.24;
     float localIntro = clamp((uIntro - introDelay) / (1.0 - introDelay), 0.0, 1.0);
     float easedIntro = easeOutCubic(localIntro);
 
-    // 2. Smooth matched morph Z900 <-> Tiger 900 at ANY scroll position
-    float mDelay = aSeed * 0.10;
+    // Smooth matched morph Z900 <-> Tiger 900 at ANY scroll position
+    float mDelay = aSeed * 0.08;
     float localMorph = clamp((uMorph - mDelay) / (1.0 - mDelay), 0.0, 1.0);
     if (uMorph < 0.001) localMorph = 0.0;
     if (uMorph > 0.999) localMorph = 1.0;
@@ -109,71 +110,76 @@ const BIKE_VERTEX_SHADER = /* glsl */ `
     vec3 basePos = mix(position, aTargetTiger, m);
     vec3 baseNorm = normalize(mix(aNormalZ, aNormalT, m) + vec3(0.0001));
 
-    // Tighter, more mechanical morph arc so exploded parts stay cleanly grouped
     basePos += vec3(
-      sin(aSeed * 31.7 + uTime * 0.6) * 0.06,
-      cos(aSeed * 23.3 + m * 3.14159) * 0.07,
-      sin(aSeed * 17.9 + m * 3.8) * 0.10
+      sin(aSeed * 31.7 + uTime * 0.6) * 0.055,
+      cos(aSeed * 23.3 + m * 3.14159) * 0.065,
+      sin(aSeed * 17.9 + m * 3.8) * 0.09
     ) * swirlArc;
 
-    // 3. Exploded-view sub-assembly offset -> staggered scroll assembly
+    // Exploded-view sub-assembly offset -> full-document scroll assembly
     float explodeAmt = getPartExplodeAmount(aPartId);
     vec3 expOffset = getPartOffset(aPartId) * explodeAmt;
 
-    // Gentle ambient micro-drift while exploded (never chaotic)
     float activeMotion = (1.0 - uReducedMotion);
     vec3 expDrift = vec3(
-      sin(uTime * 0.65 + aPartId * 1.9) * 0.025,
-      cos(uTime * 0.55 + aPartId * 2.3) * 0.032,
-      sin(uTime * 0.48 + aPartId * 1.3) * 0.020
+      sin(uTime * 0.62 + aPartId * 1.9) * 0.024,
+      cos(uTime * 0.54 + aPartId * 2.3) * 0.030,
+      sin(uTime * 0.46 + aPartId * 1.3) * 0.020
     ) * explodeAmt * activeMotion;
 
-    // Subtle idle engine & exhaust mechanical pulse (partId == 5)
+    // Subtle idle engine & exhaust pulse (partId == 5)
     float isEngine = step(4.5, aPartId) * (1.0 - step(5.5, aPartId));
     float engVib = sin(uTime * 34.0 + aSeed * 12.0) * 0.0022 * isEngine * (1.0 - explodeAmt) * activeMotion;
+    float breath = sin(uTime * 1.05 + aPartId * 0.8 + basePos.x * 0.4) * 0.004 * (1.0 - explodeAmt) * activeMotion;
 
-    // Subtle chassis breathing when assembled
-    float breath = sin(uTime * 1.1 + aPartId * 0.8 + basePos.x * 0.4) * 0.004 * (1.0 - explodeAmt) * activeMotion;
-
-    // 4. Dynamic scroll-velocity slipstream & damped spring micro-parallax
-    float looseFactor = clamp(0.18 + explodeAmt * 0.82, 0.0, 1.0);
-    float velMag = clamp(uScrollVel, -1.6, 1.6);
+    // Dynamic scroll-velocity slipstream & damped spring micro-parallax
+    float looseFactor = clamp(0.14 + explodeAmt * 0.86, 0.0, 1.0);
+    float velMag = clamp(uScrollVel, -1.8, 1.8);
     vec3 slipstream = vec3(
-      -velMag * (0.045 + aSeed * 0.08) * looseFactor,
-      uSpringDisp * (0.035 + (aSeed - 0.5) * 0.05) * looseFactor,
-      sin(aSeed * 43.1 + uTime * 3.0) * abs(velMag) * 0.028 * looseFactor
+      -velMag * (0.045 + aSeed * 0.09) * looseFactor,
+      uSpringDisp * (0.032 + (aSeed - 0.5) * 0.05) * looseFactor,
+      sin(aSeed * 43.1 + uTime * 3.0) * abs(velMag) * 0.026 * looseFactor
     ) * activeMotion;
 
-    vec3 assembledTarget = basePos + expOffset + expDrift + slipstream;
-    assembledTarget.y += breath + engVib;
+    vec3 localTarget = basePos + expOffset + expDrift + slipstream;
+    localTarget.y += breath + engVib;
+
+    // Tactile interactive cursor hover reaction (push/fan/micro-tilt along cursor vector!)
+    vec3 toPt = localTarget - uCursorLocal;
+    // Slightly flatten z weight so hovering from front hits parts reliably from any 360° angle
+    float distCursor = length(vec3(toPt.x, toPt.y, toPt.z * 0.55));
+    float hoverInfluence = (1.0 - smoothstep(0.05, 0.82, distCursor)) * uCursorHover * easedIntro * activeMotion;
+    vec3 radialOut = normalize(toPt + vec3(0.0001, 0.0001, 0.0));
+    vec3 pushVec = (radialOut * 0.14 + uCursorDir * 0.24) * hoverInfluence * (0.65 + aSeed * 0.7);
+    localTarget += pushVec;
+    vHoverGlint = hoverInfluence;
 
     // Intro arc from loader ring
-    vec3 finalPos = mix(aRingPos, assembledTarget, easedIntro);
-    finalPos.z += sin(easedIntro * 3.14159265) * (0.35 + aSeed * 0.35) * (1.0 - uReducedMotion);
+    vec3 finalPos = mix(aRingPos, localTarget, easedIntro);
+    finalPos.z += sin(easedIntro * 3.14159265) * (0.35 + aSeed * 0.35) * activeMotion;
 
     vec4 mvPos = modelViewMatrix * vec4(finalPos, 1.0);
     vec4 worldPos = modelMatrix * vec4(finalPos, 1.0);
     vec3 worldNormal = normalize(mat3(modelMatrix) * baseNorm);
     vec3 viewDir = normalize(cameraPosition - worldPos.xyz);
 
-    // 5. Dynamic spotlight illumination & realistic rim lighting
+    // Dynamic spotlight illumination & realistic rim lighting
     vec3 toLight = uLightPos - worldPos.xyz;
     float lightDist = length(toLight);
     vec3 lightDir = toLight / max(lightDist, 0.001);
-    float falloff = 1.0 - smoothstep(0.15, 1.85, lightDist);
+    float falloff = 1.0 - smoothstep(0.18, 2.25, lightDist);
     float ndl = max(dot(worldNormal, lightDir), 0.0);
-    float fresnel = pow(1.0 - max(dot(worldNormal, viewDir), 0.0), 2.1);
+    float fresnel = pow(1.0 - max(dot(worldNormal, viewDir), 0.0), 2.0);
 
-    vLightHit = falloff * (0.35 + 0.65 * ndl) * uLightActive * easedIntro;
+    vLightHit = falloff * (0.40 + 0.60 * ndl) * uLightActive * easedIntro;
     vRim = falloff * fresnel * 0.95 * uLightActive * easedIntro;
 
-    // 6. Lock-in pulse sweeping smoothly across trellis & frame at 75%-100% assembly
-    float pulseCenter = mix(-1.4, 1.5, uLockPulse);
+    // Lock-in pulse sweeping across trellis & frame once assembled
+    float pulseCenter = mix(-1.6, 1.7, uLockPulse);
     float pulseMask = step(0.001, uLockPulse) * step(uLockPulse, 0.999);
-    float pd = (basePos.x - pulseCenter) / 0.34;
+    float pd = (basePos.x - pulseCenter) / 0.38;
     vLockWave = exp(-(pd * pd)) * pulseMask;
 
-    // Exact per-bike role weights (zero cross-talk mid-morph)
     float isZAccent = step(0.5, aRoleZ900) * (1.0 - step(1.5, aRoleZ900));
     float isZLed    = step(1.5, aRoleZ900) * (1.0 - step(2.5, aRoleZ900));
     float isZDark   = step(2.5, aRoleZ900);
@@ -187,19 +193,18 @@ const BIKE_VERTEX_SHADER = /* glsl */ `
     vWLed     = mix(isZLed, isTLed, m);
     vWDark    = mix(isZDark, isTDark, m);
     vPartId   = aPartId;
-    vExplode  = explodeAmt;
-    vDepth    = clamp((-mvPos.z - 4.0) / 7.5, 0.0, 1.0);
+    vDepth    = clamp((-mvPos.z - 4.0) / 8.0, 0.0, 1.0);
     vSeed     = aSeed;
 
-    // Crisp, tactile particle sizes clamped tightly by DPR
     float baseSize = mix(aSizeZ900, aSizeTiger, m);
     float accentBoost = mix(1.0, 1.14, clamp(vWAccentZ + vWAccentT, 0.0, 1.0));
-    float lightBoost = 1.0 + vLightHit * 0.24 + vLockWave * 0.20;
-    float velStretch = 1.0 + min(abs(velMag) * 0.12, 0.18) * looseFactor * activeMotion;
-    float ptSize = baseSize * accentBoost * lightBoost * velStretch * uScaleAdjust * uPixelRatio * (13.4 / max(2.2, -mvPos.z));
-    gl_PointSize = clamp(ptSize, 1.3, 5.2 * uPixelRatio);
+    float lightBoost = 1.0 + vLightHit * 0.20 + vHoverGlint * 0.22 + vLockWave * 0.16;
+    float velStretch = 1.0 + min(abs(velMag) * 0.12, 0.20) * looseFactor * activeMotion;
+    float ptSize = baseSize * accentBoost * lightBoost * velStretch * uScaleAdjust * uPixelRatio * (13.6 / max(2.2, -mvPos.z));
+    gl_PointSize = clamp(ptSize, 1.3, 5.4 * uPixelRatio);
 
-    vAlpha = mix(0.75, 1.0, easedIntro) * mix(1.0, 0.14, uScrollFade);
+    // Persistent crystal clarity behind ALL sections (never fades out!)
+    vAlpha = mix(0.75, 1.0, easedIntro);
 
     gl_Position = projectionMatrix * mvPos;
   }
@@ -219,9 +224,9 @@ const BIKE_FRAGMENT_SHADER = /* glsl */ `
   varying float vWLed;
   varying float vWDark;
   varying float vPartId;
-  varying float vExplode;
   varying float vLightHit;
   varying float vRim;
+  varying float vHoverGlint;
   varying float vLockWave;
   varying float vDepth;
   varying float vAlpha;
@@ -232,60 +237,186 @@ const BIKE_FRAGMENT_SHADER = /* glsl */ `
     float d = length(uv);
     if (d > 0.5) discard;
 
-    // Sharp circular dot core — eliminates muddy blurry noise
     float disc = 1.0 - smoothstep(0.28, 0.5, d);
     float core = 1.0 - smoothstep(0.0, 0.24, d);
 
-    // Balanced depth gradient so rear wheel, swingarm & engine stay crisp & legible!
-    float depthShade = mix(1.08, 0.72, vDepth);
-
-    // Base metallic dot color (cool crisp silver-sage)
+    float depthShade = mix(1.10, 0.74, vDepth);
     vec3 color = uColorDots * depthShade;
-    float alpha = mix(0.76, 0.90, core);
+    float alpha = mix(0.78, 0.92, core);
 
-    // Lift dark mechanical parts (tires, crankcase, swingarm) to crisp gunmetal so ZERO fading into void
-    vec3 gunmetal = vec3(0.66, 0.71, 0.65) * depthShade;
+    // Balanced gunmetal luminance so rear wheel, swingarm, engine & exhaust always read crisp
+    vec3 gunmetal = vec3(0.68, 0.73, 0.67) * depthShade;
     color = mix(color, gunmetal, clamp(vWDark, 0.0, 1.0));
-    alpha = mix(alpha, 0.80, clamp(vWDark, 0.0, 1.0));
+    alpha = mix(alpha, 0.82, clamp(vWDark, 0.0, 1.0));
 
-    // Signature Kawasaki Z900 exposed trellis frame (#4dff4d)
-    vec3 zCol = mix(uColorZ900 * 0.94, vec3(0.56, 1.0, 0.58), core * 0.32);
+    // Exposed Kawasaki Z900 trellis frame (#4dff4d)
+    vec3 zCol = mix(uColorZ900 * 0.94, vec3(0.58, 1.0, 0.58), core * 0.32);
     color = mix(color, zCol, clamp(vWAccentZ, 0.0, 1.0));
-    alpha = mix(alpha, 0.95, clamp(vWAccentZ, 0.0, 1.0));
+    alpha = mix(alpha, 0.96, clamp(vWAccentZ, 0.0, 1.0));
 
-    // Signature Triumph Tiger 900 metallic amber/titanium crash cage (#d8a350)
-    vec3 tCol = mix(uColorTiger * 0.96, vec3(0.95, 0.80, 0.52), core * 0.34);
+    // Triumph Tiger 900 metallic amber/titanium crash cage (#d8a350)
+    vec3 tCol = mix(uColorTiger * 0.96, vec3(0.95, 0.82, 0.56), core * 0.34);
     color = mix(color, tCol, clamp(vWAccentT, 0.0, 1.0));
-    alpha = mix(alpha, 0.95, clamp(vWAccentT, 0.0, 1.0));
+    alpha = mix(alpha, 0.96, clamp(vWAccentT, 0.0, 1.0));
 
-    // Headlight DRLs / windscreen edge / dash — crisp ivory WITHOUT white blowout!
-    color = mix(color, uColorPaper * 0.96, clamp(vWLed, 0.0, 1.0));
+    // LED DRLs / windscreen rim / dash
+    color = mix(color, uColorPaper * 0.98, clamp(vWLed, 0.0, 1.0));
     alpha = mix(alpha, 0.98, clamp(vWLed, 0.0, 1.0));
 
-    // Dynamic spotlight rim lighting gliding across tank, trellis & spokes
     vec3 activeAccent = mix(uColorZ900, uColorTiger, uMorph);
     float sigMask = clamp(vWAccentZ + vWAccentT, 0.0, 1.0);
-    color = mix(color, color * 1.18 + mix(uColorPaper, activeAccent, 0.25) * 0.24, clamp(vLightHit * 0.68, 0.0, 0.68));
-    color += mix(uColorPaper, activeAccent, 0.45) * vRim * 0.38;
 
-    // Subtle crisp lock-in pulse along trellis frame when bike locks at 75%-100%
+    // Dynamic spotlight rim lighting + crisp tactile localized cursor hover glint!
+    color = mix(color, color * 1.14 + mix(uColorPaper, activeAccent, 0.25) * 0.20, clamp(vLightHit * 0.58, 0.0, 0.58));
+    color += mix(uColorPaper, activeAccent, 0.45) * vRim * 0.34;
+    color += mix(uColorPaper, activeAccent, 0.55) * vHoverGlint * 0.34;
+
+    // Lock-in trellis pulse
     float isFrame = step(2.5, vPartId) * (1.0 - step(3.5, vPartId));
-    float framePulse = vLockWave * mix(0.18, 0.92, clamp(sigMask + isFrame * 0.5, 0.0, 1.0));
-    color += activeAccent * framePulse * 0.55;
-    alpha = clamp(alpha + framePulse * 0.16, 0.0, 1.0);
+    float framePulse = vLockWave * mix(0.20, 0.95, clamp(sigMask + isFrame * 0.5, 0.0, 1.0));
+    color += activeAccent * framePulse * 0.56;
+    alpha = clamp(alpha + framePulse * 0.16 + vHoverGlint * 0.14, 0.0, 1.0);
 
-    // Subtle calm shimmer
     float twinkle = 0.96 + 0.04 * sin(uTime * 1.4 + vSeed * 43.7) * (1.0 - uReducedMotion);
     color *= twinkle;
-
-    // Clamp max luminance gently so zero blown-out white blobs ever appear
-    color = min(color, vec3(0.98, 0.98, 0.95));
+    color = min(color, vec3(0.99, 0.99, 0.96));
 
     gl_FragColor = vec4(color, clamp(alpha * vAlpha * disc, 0.0, 1.0));
   }
 `;
 
-/* Faint structural wireframe/blueprint edge layer underneath at assembly >= 55% */
+/* Flowing micro-parts shader: true 3D tumbling via Rodrigues rotation around each part's centroid */
+const MICRO_VERTEX_SHADER = /* glsl */ `
+  attribute vec3 aLocalT;
+  attribute vec3 aCenterZ;
+  attribute vec3 aCenterT;
+  attribute vec3 aScatter;
+  attribute vec3 aAxis;
+  attribute vec2 aWin;
+  attribute float aRoleZ;
+  attribute float aRoleT;
+  attribute float aSize;
+  attribute float aArc;
+  attribute float aSeed;
+
+  uniform float uScrollAsm;
+  uniform float uMorph;
+  uniform float uTime;
+  uniform float uPixelRatio;
+  uniform float uScaleAdjust;
+  uniform float uReducedMotion;
+  uniform float uScrollVel;
+  uniform float uSpringDisp;
+  uniform vec3 uCursorLocal;
+  uniform vec3 uCursorDir;
+  uniform float uCursorHover;
+
+  varying float vWAccentZ;
+  varying float vWAccentT;
+  varying float vWLed;
+  varying float vHover;
+  varying float vInFlight;
+
+  float easeInOutCubic(float t) {
+    float f = -2.0 * t + 2.0;
+    return t < 0.5 ? 4.0 * t * t * t : 1.0 - f * f * f * 0.5;
+  }
+
+  float easeOutQuart(float t) {
+    return 1.0 - pow(1.0 - t, 4.0);
+  }
+
+  vec3 rotateAxisAngle(vec3 v, vec3 axis, float angle) {
+    float c = cos(angle);
+    float s = sin(angle);
+    return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c);
+  }
+
+  void main() {
+    float m = easeInOutCubic(clamp(uMorph, 0.0, 1.0));
+    vec3 local = mix(position, aLocalT, m);
+    vec3 center = mix(aCenterZ, aCenterT, m);
+
+    float raw = clamp((uScrollAsm - aWin.x) / max(0.001, aWin.y - aWin.x), 0.0, 1.0);
+    float locked = easeOutQuart(raw);
+    float flight = 1.0 - locked;
+    float arcPhase = sin(locked * 3.14159265);
+    float activeMotion = 1.0 - uReducedMotion;
+
+    // Tumble smoothly in 3D while flying along curved arc path -> angle snaps to 0 on lock!
+    float tumbleAngle = flight * (4.2 + aSeed * 5.0 + sin(uTime * 0.5 + aSeed * 19.0) * 0.35) * activeMotion;
+    vec3 rotatedLocal = rotateAxisAngle(local, normalize(aAxis), tumbleAngle);
+
+    // Curved 3D trajectory from viewport outer edge into exact mounting bolt position
+    vec3 pathOffset = aScatter * flight;
+    pathOffset.y += arcPhase * aArc;
+    pathOffset.z += arcPhase * (aSeed - 0.5) * 1.4;
+
+    // Subtle floating idle drift while waiting to snap in
+    vec3 drift = vec3(
+      sin(uTime * 0.55 + aSeed * 25.0) * 0.08,
+      cos(uTime * 0.48 + aSeed * 17.0) * 0.10,
+      sin(uTime * 0.42 + aSeed * 11.0) * 0.08
+    ) * flight * activeMotion;
+
+    // Scroll velocity kinetic sweep
+    float velMag = clamp(uScrollVel, -1.8, 1.8);
+    vec3 sweep = vec3(-velMag * (0.12 + aSeed * 0.18), uSpringDisp * 0.08, 0.0) * flight * activeMotion;
+
+    vec3 worldLocalPos = center + rotatedLocal + pathOffset + drift + sweep;
+
+    // Interactive cursor hover deflection on micro-parts too!
+    vec3 toPt = worldLocalPos - uCursorLocal;
+    float distCursor = length(vec3(toPt.x, toPt.y, toPt.z * 0.55));
+    float hoverInf = (1.0 - smoothstep(0.05, 0.90, distCursor)) * uCursorHover * activeMotion;
+    worldLocalPos += (normalize(toPt + vec3(0.0001)) * 0.16 + uCursorDir * 0.28) * hoverInf;
+
+    vWAccentZ = step(0.5, aRoleZ) * (1.0 - step(1.5, aRoleZ)) * (1.0 - m);
+    vWAccentT = step(0.5, aRoleT) * (1.0 - step(1.5, aRoleT)) * m;
+    vWLed = mix(step(1.5, aRoleZ), step(1.5, aRoleT), m);
+    vHover = hoverInf;
+    vInFlight = flight;
+
+    vec4 mvPos = modelViewMatrix * vec4(worldLocalPos, 1.0);
+    float ptSize = aSize * (1.0 + arcPhase * 0.35 + hoverInf * 0.35) * uScaleAdjust * uPixelRatio * (13.0 / max(2.2, -mvPos.z));
+    gl_PointSize = clamp(ptSize, 1.35, 5.2 * uPixelRatio);
+
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const MICRO_FRAGMENT_SHADER = /* glsl */ `
+  uniform vec3 uColorPaper;
+  uniform vec3 uColorDots;
+  uniform vec3 uColorZ900;
+  uniform vec3 uColorTiger;
+  uniform float uMorph;
+
+  varying float vWAccentZ;
+  varying float vWAccentT;
+  varying float vWLed;
+  varying float vHover;
+  varying float vInFlight;
+
+  void main() {
+    float d = length(gl_PointCoord - 0.5);
+    if (d > 0.5) discard;
+    float disc = 1.0 - smoothstep(0.24, 0.5, d);
+
+    vec3 color = uColorDots * mix(1.05, 0.85, vInFlight * 0.4);
+    color = mix(color, uColorZ900, clamp(vWAccentZ, 0.0, 1.0));
+    color = mix(color, uColorTiger, clamp(vWAccentT, 0.0, 1.0));
+    color = mix(color, uColorPaper, clamp(vWLed, 0.0, 1.0));
+
+    vec3 activeAccent = mix(uColorZ900, uColorTiger, uMorph);
+    color += mix(uColorPaper, activeAccent, 0.5) * vHover * 0.65;
+    float alpha = mix(0.92, 0.68, vInFlight * 0.5) + vHover * 0.12;
+
+    gl_FragColor = vec4(min(color, vec3(0.99)), clamp(alpha * disc, 0.0, 1.0));
+  }
+`;
+
+/* Faint structural wireframe/blueprint edge layer underneath at assembly >= 58% */
 const WIRE_VERTEX_SHADER = /* glsl */ `
   attribute vec3 aTargetTiger;
   attribute float aRoleZ;
@@ -293,7 +424,6 @@ const WIRE_VERTEX_SHADER = /* glsl */ `
   attribute float aPartId;
 
   uniform float uMorph;
-  uniform float uScrollFade;
   uniform float uLockPulse;
 
   varying float vWAccentZ;
@@ -308,30 +438,22 @@ const WIRE_VERTEX_SHADER = /* glsl */ `
     float m = easeInOutCubic(clamp(uMorph, 0.0, 1.0));
     vec3 basePos = mix(position, aTargetTiger, m);
     float explodeAmt = getPartExplodeAmount(aPartId);
-    vec3 expOffset = getPartOffset(aPartId) * explodeAmt;
+    vec3 pos = basePos + getPartOffset(aPartId) * explodeAmt;
 
-    vec3 pos = basePos + expOffset;
-    float isZAcc = step(0.5, aRoleZ) * (1.0 - step(1.5, aRoleZ));
-    float isZLed = step(1.5, aRoleZ);
-    float isTAcc = step(0.5, aRoleT) * (1.0 - step(1.5, aRoleT));
-    float isTLed = step(1.5, aRoleT);
+    vWAccentZ = step(0.5, aRoleZ) * (1.0 - step(1.5, aRoleZ)) * (1.0 - m);
+    vWAccentT = step(0.5, aRoleT) * (1.0 - step(1.5, aRoleT)) * m;
+    vWLed = mix(step(1.5, aRoleZ), step(1.5, aRoleT), m);
 
-    vWAccentZ = isZAcc * (1.0 - m);
-    vWAccentT = isTAcc * m;
-    vWLed = mix(isZLed, isTLed, m);
-
-    // Fade in cleanly as bike snaps together (assembly >= 55%)
-    float wireVis = smoothstep(0.52, 0.78, uScrollAsm);
-    // Slightly boost frame lines while exploded too so silhouette reads crisp
+    float wireVis = smoothstep(0.56, 0.78, uScrollAsm);
     float isFrame = step(2.5, aPartId) * (1.0 - step(3.5, aPartId));
-    float baseVis = mix(0.08 * isFrame, 1.0, wireVis);
+    float baseVis = mix(0.10 * isFrame, 1.0, wireVis);
 
-    float pulseCenter = mix(-1.4, 1.5, uLockPulse);
+    float pulseCenter = mix(-1.6, 1.7, uLockPulse);
     float pulseMask = step(0.001, uLockPulse) * step(uLockPulse, 0.999);
-    float pd = (basePos.x - pulseCenter) / 0.36;
+    float pd = (basePos.x - pulseCenter) / 0.38;
     vLock = exp(-(pd * pd)) * pulseMask * isFrame;
 
-    vAlpha = baseVis * mix(1.0, 0.10, uScrollFade);
+    vAlpha = baseVis;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
   }
 `;
@@ -350,7 +472,7 @@ const WIRE_FRAGMENT_SHADER = /* glsl */ `
   varying float vLock;
 
   void main() {
-    vec3 color = uColorDots * 0.72;
+    vec3 color = uColorDots * 0.76;
     color = mix(color, uColorZ900, clamp(vWAccentZ, 0.0, 1.0));
     color = mix(color, uColorTiger, clamp(vWAccentT, 0.0, 1.0));
     color = mix(color, uColorPaper, clamp(vWLed, 0.0, 1.0));
@@ -363,12 +485,10 @@ const WIRE_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
-/* Faint exploded blueprint callout guide lines connecting separated parts to home anchors */
 const GUIDE_VERTEX_SHADER = /* glsl */ `
   attribute float aEndFlag;
   attribute float aPartId;
 
-  uniform float uScrollFade;
   varying float vEndFlag;
   varying float vOpacity;
 
@@ -378,14 +498,13 @@ const GUIDE_VERTEX_SHADER = /* glsl */ `
     float explodeAmt = getPartExplodeAmount(aPartId);
     vec3 offset = getPartOffset(aPartId) * explodeAmt * aEndFlag;
     vec3 drift = vec3(
-      sin(uTime * 0.65 + aPartId * 1.9) * 0.025,
-      cos(uTime * 0.55 + aPartId * 2.3) * 0.032,
-      sin(uTime * 0.48 + aPartId * 1.3) * 0.020
+      sin(uTime * 0.62 + aPartId * 1.9) * 0.024,
+      cos(uTime * 0.54 + aPartId * 2.3) * 0.030,
+      sin(uTime * 0.46 + aPartId * 1.3) * 0.020
     ) * explodeAmt * aEndFlag * (1.0 - uReducedMotion);
 
     vEndFlag = aEndFlag;
-    // Fade out cleanly once each part nears its home anchor
-    vOpacity = smoothstep(0.06, 0.42, explodeAmt) * mix(1.0, 0.0, uScrollFade);
+    vOpacity = smoothstep(0.06, 0.42, explodeAmt);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position + offset + drift, 1.0);
   }
 `;
@@ -411,23 +530,22 @@ const DUST_VERTEX_SHADER = /* glsl */ `
   uniform float uPixelRatio;
   uniform float uReducedMotion;
   uniform float uScrollVel;
-  uniform float uScrollFade;
 
   varying float vAlpha;
 
   void main() {
     vec3 p = position;
     float t = uTime * (1.0 - uReducedMotion * 0.95);
-    p.y = mod(p.y + 3.2 + t * aSpeed * 0.18, 6.4) - 3.2;
+    p.y = mod(p.y + 3.4 + t * aSpeed * 0.16, 6.8) - 3.4;
     p.x += sin(t * 0.22 + aPhase * 6.28318) * 0.15 - uScrollVel * 0.12 * (1.0 - uReducedMotion);
     p.z += cos(t * 0.17 + aPhase * 9.123) * 0.10;
 
-    float edgeFade = smoothstep(-3.2, -2.1, p.y) * (1.0 - smoothstep(2.0, 3.2, p.y));
+    float edgeFade = smoothstep(-3.4, -2.2, p.y) * (1.0 - smoothstep(2.2, 3.4, p.y));
     float pulse = 0.65 + 0.35 * sin(t * 0.8 + aPhase * 15.0);
-    vAlpha = edgeFade * pulse * 0.22 * mix(1.0, 0.32, uScrollFade);
+    vAlpha = edgeFade * pulse * 0.20;
 
     vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
-    gl_PointSize = clamp(aSize * uPixelRatio * (8.5 / max(2.2, -mvPos.z)), 0.8, 2.5);
+    gl_PointSize = clamp(aSize * uPixelRatio * (8.5 / max(2.2, -mvPos.z)), 0.8, 2.4);
     gl_Position = projectionMatrix * mvPos;
   }
 `;
@@ -444,6 +562,44 @@ const DUST_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
+function smoothstepJS(edge0, edge1, x) {
+  const t = Math.min(Math.max((x - edge0) / (edge1 - edge0), 0), 1);
+  return t * t * (3 - 2 * t);
+}
+
+/** Smooth piecewise 360° scroll orbit across all 6 portfolio sections */
+function computeScrollOrbit(p, out) {
+  // Yaw keyframes: Hero (-0.34) -> About (-0.90) -> Exp (+0.32) -> Projects (+2.58) -> Skills (+4.82) -> Contact (+5.94 ≡ -0.34)
+  let yaw = -0.34;
+  let pitch = 0.12;
+  if (p < 0.15) {
+    yaw = -0.34;
+    pitch = 0.12;
+  } else if (p < 0.35) {
+    const t = smoothstepJS(0.15, 0.35, p);
+    yaw = -0.34 + (-0.90 - -0.34) * t;
+    pitch = 0.12 + 0.05 * t;
+  } else if (p < 0.55) {
+    const t = smoothstepJS(0.35, 0.55, p);
+    yaw = -0.90 + (0.32 - -0.90) * t;
+    pitch = 0.17 + 0.07 * t;
+  } else if (p < 0.75) {
+    const t = smoothstepJS(0.55, 0.75, p);
+    yaw = 0.32 + (2.58 - 0.32) * t;
+    pitch = 0.24 - 0.06 * t;
+  } else if (p < 0.90) {
+    const t = smoothstepJS(0.75, 0.90, p);
+    yaw = 2.58 + (4.82 - 2.58) * t;
+    pitch = 0.18 - 0.04 * t;
+  } else {
+    const t = smoothstepJS(0.90, 1.0, p);
+    yaw = 4.82 + (5.94 - 4.82) * t;
+    pitch = 0.14 - 0.04 * t;
+  }
+  out.yaw = yaw;
+  out.pitch = pitch;
+}
+
 export class PointCloudScene {
   constructor(canvas, { reducedMotion = false, onReady = () => {}, onFrame = null, onScrollProgress = null } = {}) {
     this.canvas = canvas;
@@ -456,27 +612,38 @@ export class PointCloudScene {
     this.targetMorph = 0.0;
     this.currentMorph = 0.0;
 
-    // Intro transition from loader ring (always reaches 1.0 quickly)
     this.introProgress = reducedMotion ? 1.0 : 0.0;
     this.isIntroRunning = false;
     this.introStartTime = 0;
-    this.introDuration = 1.35;
+    this.introDuration = 1.25;
 
-    // Scroll-driven exploded assembly state (0 = exploded, 1 = assembled & released)
+    // Full-document scroll assembly (0.0 Hero -> 1.0 Contact)
     this.targetScrollAsm = reducedMotion ? 1.0 : 0.0;
     this.currentScrollAsm = reducedMotion ? 1.0 : 0.0;
-    this.scrollFade = 0.0;
     this.lastScrollY = window.scrollY || 0;
     this.scrollVel = 0.0;
     this.targetScrollVel = 0.0;
     this.springDisp = 0.0;
     this.springVel = 0.0;
 
-    // Lock-in trellis pulse triggered once when crossing 75% assembly
+    // Lock-in trellis pulse triggered once when crossing 90% full assembly
     this.lockPulseTriggered = false;
     this.lockPulseActive = false;
     this.lockPulseTime = 0.0;
-    this.lockPulseDuration = 1.15;
+    this.lockPulseDuration = 1.25;
+
+    // Free manual 360° inspect mode state
+    this.inspectMode = false;
+    this.isDragging = false;
+    this.dragLastX = 0;
+    this.dragLastY = 0;
+    this.dragYaw = -0.34;
+    this.dragPitch = 0.12;
+    this.dragVelYaw = 0;
+    this.dragVelPitch = 0;
+    this.currentYaw = -0.34;
+    this.currentPitch = 0.12;
+    this.orbitOut = { yaw: -0.34, pitch: 0.12 };
 
     this.paused = false;
     this.disposed = false;
@@ -484,28 +651,31 @@ export class PointCloudScene {
     this.realTime = 0;
     this.lastFrameTime = performance.now();
 
-    // Pre-allocated scratch vectors (zero per-frame GC spikes)
+    // Pre-allocated scratch math objects (zero per-frame allocations)
     this.pointerNDC = new THREE.Vector2(0, 0);
-    this.targetLightPos = new THREE.Vector3(0.4, 0.3, 1.4);
-    this.currentLightPos = new THREE.Vector3(0.4, 0.3, 1.4);
+    this.prevPointerNDC = new THREE.Vector2(0, 0);
     this.pointerActive = 0;
     this.targetPointerActive = 0;
-    this.targetRotX = 0.11;
-    this.targetRotY = -0.36;
-    this.baseYaw = -0.36;
-    this.basePitch = 0.11;
-    this.lightPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.95);
+    this.targetLightPos = new THREE.Vector3(0.4, 0.3, 1.4);
+    this.currentLightPos = new THREE.Vector3(0.4, 0.3, 1.4);
+    this.targetCursorLocal = new THREE.Vector3(0, 0, 0);
+    this.currentCursorLocal = new THREE.Vector3(0, 0, 0);
+    this.targetCursorDir = new THREE.Vector3(0, 0, 0);
+    this.currentCursorDir = new THREE.Vector3(0, 0, 0);
+    this.cursorHover = 0;
+    this.lightPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.8);
+    this.localPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
     this.hitPoint = new THREE.Vector3();
+    this.invMatrix = new THREE.Matrix4();
+    this.localDirScratch = new THREE.Vector3();
     this.raycaster = new THREE.Raycaster();
 
-    // Crisp palette tokens
     this.accentZ900 = new THREE.Color('#4dff4d');
     this.accentTiger = new THREE.Color('#d8a350');
     this.colorPaper = new THREE.Color('#f0e5c8');
     this.colorDots = new THREE.Color('#c9d4b8');
     this.activeAccent = new THREE.Color('#4dff4d');
 
-    // Shared uniform arrays for all 8 sub-assemblies
     this.partOffsets = PART_DEFS.map((p) => new THREE.Vector3(p.offset[0], p.offset[1], p.offset[2]));
     this.partWindows = PART_DEFS.map((p) => new THREE.Vector2(p.win[0], p.win[1]));
 
@@ -535,18 +705,19 @@ export class PointCloudScene {
 
   _initScene() {
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(36, 1, 0.1, 45);
-    this.camera.position.set(0, 0.18, 8.2);
+    this.camera = new THREE.PerspectiveCamera(36, 1, 0.1, 50);
+    this.camera.position.set(0, 0.16, 9.4);
 
     this.sculptureGroup = new THREE.Group();
-    this.sculptureGroup.rotation.set(this.basePitch, this.baseYaw, 0);
+    this.sculptureGroup.rotation.order = 'YXZ';
+    this.sculptureGroup.rotation.set(this.currentPitch, this.currentYaw, 0);
     this.scene.add(this.sculptureGroup);
   }
 
   _buildBikeAssembly() {
     const data = generateMotorcycleClouds();
 
-    // 1. Main 66,000-dot structured particle cloud (NormalBlending for razor sharpness & zero white blowout!)
+    // 1. Main 66,000-dot structured motorcycle point cloud
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(data.z900Pos, 3));
     geo.setAttribute('aTargetTiger', new THREE.BufferAttribute(data.tigerPos, 3));
@@ -569,11 +740,13 @@ export class PointCloudScene {
       uScaleAdjust: { value: 1.0 },
       uLightPos: { value: this.currentLightPos },
       uLightActive: { value: 0 },
+      uCursorLocal: { value: this.currentCursorLocal },
+      uCursorDir: { value: this.currentCursorDir },
+      uCursorHover: { value: 0 },
       uLockPulse: { value: 0 },
       uScrollVel: { value: 0 },
       uSpringDisp: { value: 0 },
       uReducedMotion: { value: this.reducedMotion ? 1.0 : 0.0 },
-      uScrollFade: { value: 0 },
       uPartOffsets: { value: this.partOffsets },
       uPartWindows: { value: this.partWindows },
       uColorPaper: { value: this.colorPaper },
@@ -595,7 +768,52 @@ export class PointCloudScene {
     this.bikePoints.frustumCulled = false;
     this.sculptureGroup.add(this.bikePoints);
 
-    // 2. Low-opacity blueprint wireframe edge layer (crisp readability at >= 55% assembly)
+    // 2. Flowing tumbling micro-parts layer (nuts, bolts, washers, chain links, plate, levers, mirrors, pegs, guards)
+    const mp = data.microParts;
+    const mpGeo = new THREE.BufferGeometry();
+    mpGeo.setAttribute('position', new THREE.BufferAttribute(mp.localZ, 3));
+    mpGeo.setAttribute('aLocalT', new THREE.BufferAttribute(mp.localT, 3));
+    mpGeo.setAttribute('aCenterZ', new THREE.BufferAttribute(mp.centerZ, 3));
+    mpGeo.setAttribute('aCenterT', new THREE.BufferAttribute(mp.centerT, 3));
+    mpGeo.setAttribute('aScatter', new THREE.BufferAttribute(mp.scatter, 3));
+    mpGeo.setAttribute('aAxis', new THREE.BufferAttribute(mp.axis, 3));
+    mpGeo.setAttribute('aWin', new THREE.BufferAttribute(mp.win, 2));
+    mpGeo.setAttribute('aRoleZ', new THREE.BufferAttribute(mp.roleZ, 1));
+    mpGeo.setAttribute('aRoleT', new THREE.BufferAttribute(mp.roleT, 1));
+    mpGeo.setAttribute('aSize', new THREE.BufferAttribute(mp.size, 1));
+    mpGeo.setAttribute('aArc', new THREE.BufferAttribute(mp.arc, 1));
+    mpGeo.setAttribute('aSeed', new THREE.BufferAttribute(mp.seed, 1));
+
+    const mpMat = new THREE.ShaderMaterial({
+      vertexShader: MICRO_VERTEX_SHADER,
+      fragmentShader: MICRO_FRAGMENT_SHADER,
+      uniforms: {
+        uScrollAsm: this.bikeUniforms.uScrollAsm,
+        uMorph: this.bikeUniforms.uMorph,
+        uTime: this.bikeUniforms.uTime,
+        uPixelRatio: this.bikeUniforms.uPixelRatio,
+        uScaleAdjust: this.bikeUniforms.uScaleAdjust,
+        uReducedMotion: this.bikeUniforms.uReducedMotion,
+        uScrollVel: this.bikeUniforms.uScrollVel,
+        uSpringDisp: this.bikeUniforms.uSpringDisp,
+        uCursorLocal: this.bikeUniforms.uCursorLocal,
+        uCursorDir: this.bikeUniforms.uCursorDir,
+        uCursorHover: this.bikeUniforms.uCursorHover,
+        uColorPaper: this.bikeUniforms.uColorPaper,
+        uColorDots: this.bikeUniforms.uColorDots,
+        uColorZ900: this.bikeUniforms.uColorZ900,
+        uColorTiger: this.bikeUniforms.uColorTiger,
+      },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+
+    this.microPoints = new THREE.Points(mpGeo, mpMat);
+    this.microPoints.frustumCulled = false;
+    this.sculptureGroup.add(this.microPoints);
+
+    // 3. Structural blueprint wireframe edge layer (crisp readability at >= 58% assembly)
     const wfGeo = new THREE.BufferGeometry();
     wfGeo.setAttribute('position', new THREE.BufferAttribute(data.wireframe.posZ, 3));
     wfGeo.setAttribute('aTargetTiger', new THREE.BufferAttribute(data.wireframe.posT, 3));
@@ -603,25 +821,22 @@ export class PointCloudScene {
     wfGeo.setAttribute('aRoleT', new THREE.BufferAttribute(data.wireframe.roleT, 1));
     wfGeo.setAttribute('aPartId', new THREE.BufferAttribute(data.wireframe.partId, 1));
 
-    this.wireUniforms = {
-      uScrollAsm: this.bikeUniforms.uScrollAsm,
-      uTime: this.bikeUniforms.uTime,
-      uReducedMotion: this.bikeUniforms.uReducedMotion,
-      uPartOffsets: this.bikeUniforms.uPartOffsets,
-      uPartWindows: this.bikeUniforms.uPartWindows,
-      uMorph: this.bikeUniforms.uMorph,
-      uScrollFade: this.bikeUniforms.uScrollFade,
-      uLockPulse: this.bikeUniforms.uLockPulse,
-      uColorPaper: this.bikeUniforms.uColorPaper,
-      uColorDots: this.bikeUniforms.uColorDots,
-      uColorZ900: this.bikeUniforms.uColorZ900,
-      uColorTiger: this.bikeUniforms.uColorTiger,
-    };
-
     const wireMat = new THREE.ShaderMaterial({
       vertexShader: WIRE_VERTEX_SHADER,
       fragmentShader: WIRE_FRAGMENT_SHADER,
-      uniforms: this.wireUniforms,
+      uniforms: {
+        uScrollAsm: this.bikeUniforms.uScrollAsm,
+        uTime: this.bikeUniforms.uTime,
+        uReducedMotion: this.bikeUniforms.uReducedMotion,
+        uPartOffsets: this.bikeUniforms.uPartOffsets,
+        uPartWindows: this.bikeUniforms.uPartWindows,
+        uMorph: this.bikeUniforms.uMorph,
+        uLockPulse: this.bikeUniforms.uLockPulse,
+        uColorPaper: this.bikeUniforms.uColorPaper,
+        uColorDots: this.bikeUniforms.uColorDots,
+        uColorZ900: this.bikeUniforms.uColorZ900,
+        uColorTiger: this.bikeUniforms.uColorTiger,
+      },
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -631,26 +846,23 @@ export class PointCloudScene {
     this.wireLines.frustumCulled = false;
     this.sculptureGroup.add(this.wireLines);
 
-    // 3. Exploded-view technical callout guide lines
+    // 4. Exploded-view technical callout guide lines
     const guideGeo = new THREE.BufferGeometry();
     guideGeo.setAttribute('position', new THREE.BufferAttribute(data.guides.pos, 3));
     guideGeo.setAttribute('aEndFlag', new THREE.BufferAttribute(data.guides.endFlag, 1));
     guideGeo.setAttribute('aPartId', new THREE.BufferAttribute(data.guides.partId, 1));
 
-    this.guideUniforms = {
-      uScrollAsm: this.bikeUniforms.uScrollAsm,
-      uTime: this.bikeUniforms.uTime,
-      uReducedMotion: this.bikeUniforms.uReducedMotion,
-      uPartOffsets: this.bikeUniforms.uPartOffsets,
-      uPartWindows: this.bikeUniforms.uPartWindows,
-      uScrollFade: this.bikeUniforms.uScrollFade,
-      uColorAccent: { value: this.activeAccent },
-    };
-
     const guideMat = new THREE.ShaderMaterial({
       vertexShader: GUIDE_VERTEX_SHADER,
       fragmentShader: GUIDE_FRAGMENT_SHADER,
-      uniforms: this.guideUniforms,
+      uniforms: {
+        uScrollAsm: this.bikeUniforms.uScrollAsm,
+        uTime: this.bikeUniforms.uTime,
+        uReducedMotion: this.bikeUniforms.uReducedMotion,
+        uPartOffsets: this.bikeUniforms.uPartOffsets,
+        uPartWindows: this.bikeUniforms.uPartWindows,
+        uColorAccent: { value: this.activeAccent },
+      },
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -669,9 +881,9 @@ export class PointCloudScene {
 
     for (let i = 0; i < DUST_COUNT; i++) {
       const i3 = i * 3;
-      pos[i3] = (Math.random() - 0.5) * 12.0;
-      pos[i3 + 1] = (Math.random() - 0.5) * 6.4;
-      pos[i3 + 2] = (Math.random() - 0.5) * 6.0 - 0.6;
+      pos[i3] = (Math.random() - 0.5) * 12.6;
+      pos[i3 + 1] = (Math.random() - 0.5) * 6.8;
+      pos[i3 + 2] = (Math.random() - 0.5) * 6.2 - 0.6;
       phase[i] = Math.random();
       speed[i] = 0.5 + Math.random() * 1.1;
       size[i] = 0.7 + Math.random() * 1.3;
@@ -683,19 +895,16 @@ export class PointCloudScene {
     geo.setAttribute('aSpeed', new THREE.BufferAttribute(speed, 1));
     geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
 
-    this.dustUniforms = {
-      uTime: this.bikeUniforms.uTime,
-      uPixelRatio: { value: this.pixelRatio },
-      uReducedMotion: this.bikeUniforms.uReducedMotion,
-      uScrollVel: this.bikeUniforms.uScrollVel,
-      uScrollFade: this.bikeUniforms.uScrollFade,
-      uColorDust: { value: this.colorDots },
-    };
-
     const mat = new THREE.ShaderMaterial({
       vertexShader: DUST_VERTEX_SHADER,
       fragmentShader: DUST_FRAGMENT_SHADER,
-      uniforms: this.dustUniforms,
+      uniforms: {
+        uTime: this.bikeUniforms.uTime,
+        uPixelRatio: this.bikeUniforms.uPixelRatio,
+        uReducedMotion: this.bikeUniforms.uReducedMotion,
+        uScrollVel: this.bikeUniforms.uScrollVel,
+        uColorDust: this.bikeUniforms.uColorDots,
+      },
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -709,10 +918,16 @@ export class PointCloudScene {
   _bindEvents() {
     this._onResize = () => this._handleResize();
     this._onPointerMove = (e) => this._handlePointerMove(e);
+    this._onPointerDown = (e) => this._handlePointerDown(e);
+    this._onPointerUp = () => this._handlePointerUp();
+    this._onDblClick = () => {
+      if (this.inspectMode) this.resetOrbit();
+    };
     this._onPointerLeave = () => {
       this.targetPointerActive = 0;
-      this.targetRotX = this.basePitch;
-      this.targetRotY = this.baseYaw;
+      this.targetCursorDir.set(0, 0, 0);
+      this.isDragging = false;
+      document.body.classList.remove('is-dragging-360');
     };
     this._onScroll = () => this._computeScrollTarget();
     this._onContextLost = (e) => {
@@ -722,6 +937,10 @@ export class PointCloudScene {
 
     window.addEventListener('resize', this._onResize, { passive: true });
     window.addEventListener('pointermove', this._onPointerMove, { passive: true });
+    window.addEventListener('pointerdown', this._onPointerDown, { passive: true });
+    window.addEventListener('pointerup', this._onPointerUp, { passive: true });
+    window.addEventListener('pointercancel', this._onPointerUp, { passive: true });
+    window.addEventListener('dblclick', this._onDblClick, { passive: true });
     document.addEventListener('pointerleave', this._onPointerLeave, { passive: true });
     window.addEventListener('scroll', this._onScroll, { passive: true });
     this.canvas.addEventListener('webglcontextlost', this._onContextLost, false);
@@ -737,75 +956,100 @@ export class PointCloudScene {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
 
-    // Generous framing so exploded parts stay completely visible inside viewport
     if (w < 540) {
       this.baseCamZ = 14.5;
-      this.sculptureGroup.position.set(0, -0.02, 0);
       this.bikeUniforms.uScaleAdjust.value = 1.05;
     } else if (w < 900) {
-      this.baseCamZ = 10.6;
-      this.sculptureGroup.position.set(0, -0.02, 0);
+      this.baseCamZ = 10.9;
       this.bikeUniforms.uScaleAdjust.value = 1.0;
     } else if (w < 1280) {
       this.baseCamZ = 10.1;
-      this.sculptureGroup.position.set(0, -0.04, 0);
       this.bikeUniforms.uScaleAdjust.value = 1.05;
     } else {
       this.baseCamZ = 9.4;
-      this.sculptureGroup.position.set(0, -0.04, 0);
       this.bikeUniforms.uScaleAdjust.value = 1.08;
     }
 
     this.camera.position.set(0, 0.16, this.baseCamZ);
     this.bikeUniforms.uPixelRatio.value = this.pixelRatio;
-    this.dustUniforms.uPixelRatio.value = this.pixelRatio;
     this._computeScrollTarget();
   }
 
+  _handlePointerDown(e) {
+    if (!this.inspectMode) return;
+    // Ignore clicks starting on interactive controls or links
+    if (e.target?.closest?.('a, button, [role="button"], .floating-nav, .switcher')) return;
+    this.isDragging = true;
+    this.dragLastX = e.clientX;
+    this.dragLastY = e.clientY;
+    this.dragVelYaw = 0;
+    this.dragVelPitch = 0;
+    document.body.classList.add('is-dragging-360');
+  }
+
+  _handlePointerUp() {
+    if (!this.isDragging) return;
+    this.isDragging = false;
+    document.body.classList.remove('is-dragging-360');
+  }
+
   _handlePointerMove(e) {
+    // 1. Drag rotation inside 360° View mode
+    if (this.inspectMode && this.isDragging) {
+      const dx = e.clientX - this.dragLastX;
+      const dy = e.clientY - this.dragLastY;
+      this.dragLastX = e.clientX;
+      this.dragLastY = e.clientY;
+      const sens = 0.0068;
+      this.dragYaw += dx * sens;
+      this.dragPitch = Math.max(-0.55, Math.min(1.05, this.dragPitch + dy * sens));
+      this.dragVelYaw = dx * sens * 0.55;
+      this.dragVelPitch = dy * sens * 0.55;
+    }
+
     if (this.reducedMotion) return;
+
     const w = window.innerWidth || 1;
     const h = window.innerHeight || 1;
     const nx = (e.clientX / w) * 2 - 1;
     const ny = -(e.clientY / h) * 2 + 1;
+
+    this.prevPointerNDC.copy(this.pointerNDC);
     this.pointerNDC.set(nx, ny);
+    this.targetPointerActive = 1.0;
 
-    const trackEl = document.getElementById('hero');
-    const trackH = trackEl ? trackEl.offsetHeight : h * 2.5;
-    const inHero = window.scrollY < trackH * 0.92;
-    this.targetPointerActive = inHero ? 1.0 : 0.0;
-
-    this.targetRotY = this.baseYaw + nx * 0.22;
-    this.targetRotX = this.basePitch - ny * 0.10;
-
+    // World spotlight target
     this.raycaster.setFromCamera(this.pointerNDC, this.camera);
     if (this.raycaster.ray.intersectPlane(this.lightPlane, this.hitPoint)) {
       this.targetLightPos.copy(this.hitPoint);
     }
+
+    // Object-space hover point & velocity direction for tactile particle displacement!
+    if (this.raycaster.ray.intersectPlane(this.localPlane, this.hitPoint)) {
+      this.invMatrix.copy(this.sculptureGroup.matrixWorld).invert();
+      this.targetCursorLocal.copy(this.hitPoint).applyMatrix4(this.invMatrix);
+    }
+
+    const vx = (this.pointerNDC.x - this.prevPointerNDC.x) * 8.0;
+    const vy = (this.pointerNDC.y - this.prevPointerNDC.y) * 8.0;
+    this.localDirScratch.set(
+      Math.max(-1.4, Math.min(1.4, vx)),
+      Math.max(-1.4, Math.min(1.4, vy)),
+      0
+    );
+    this.targetCursorDir.copy(this.localDirScratch);
   }
 
   _computeScrollTarget() {
-    const trackEl = document.getElementById('hero');
-    const h = window.innerHeight || 1;
     const scrollY = window.scrollY || 0;
-
-    // Scroll timeline across the sticky hero track: 0.0 (exploded) -> 1.0 (assembled & release)
-    const maxTrackScroll = trackEl ? Math.max(h * 0.9, trackEl.offsetHeight - h) : h * 1.4;
-    const rawProgress = Math.min(Math.max(scrollY / maxTrackScroll, 0), 1);
+    const maxDocScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    const rawProgress = Math.min(Math.max(scrollY / maxDocScroll, 0), 1);
     this.targetScrollAsm = this.reducedMotion ? 1.0 : rawProgress;
 
-    // Gentle fade AFTER the sticky hero hands off cleanly into the About section
-    const pastHero = Math.max(0, scrollY - maxTrackScroll);
-    this.scrollFade = Math.min(Math.max(pastHero / (h * 0.65), 0), 1);
-    if (this.scrollFade > 0.7) {
-      this.targetPointerActive = 0;
-    }
-
-    // Track instantaneous scroll velocity for slipstream stretch
     const dy = scrollY - this.lastScrollY;
     this.lastScrollY = scrollY;
     if (Math.abs(dy) > 0.1) {
-      this.targetScrollVel = Math.max(-1.6, Math.min(1.6, dy / 34));
+      this.targetScrollVel = Math.max(-1.8, Math.min(1.8, dy / 34));
     }
   }
 
@@ -830,6 +1074,30 @@ export class PointCloudScene {
     }
   }
 
+  setInspectMode(enabled) {
+    const next = Boolean(enabled);
+    if (next === this.inspectMode) return;
+    this.inspectMode = next;
+    if (this.inspectMode) {
+      // Seamlessly seed free drag angle from current scroll-synced angle (no jump!)
+      this.dragYaw = this.currentYaw;
+      this.dragPitch = this.currentPitch;
+      this.dragVelYaw = 0;
+      this.dragVelPitch = 0;
+    } else {
+      this.isDragging = false;
+      document.body.classList.remove('is-dragging-360');
+    }
+  }
+
+  resetOrbit() {
+    computeScrollOrbit(this.currentScrollAsm, this.orbitOut);
+    this.dragYaw = this.orbitOut.yaw;
+    this.dragPitch = this.orbitOut.pitch;
+    this.dragVelYaw = 0;
+    this.dragVelPitch = 0;
+  }
+
   setReducedMotion(flag) {
     this.reducedMotion = Boolean(flag);
     this.bikeUniforms.uReducedMotion.value = this.reducedMotion ? 1.0 : 0.0;
@@ -842,15 +1110,12 @@ export class PointCloudScene {
       this.currentMorph = this.targetMorph;
       this.bikeUniforms.uMorph.value = this.currentMorph;
       this.targetPointerActive = 0;
-      this.sculptureGroup.rotation.set(this.basePitch, this.baseYaw, 0);
     } else {
       this._computeScrollTarget();
     }
   }
 
   setPaused(paused) {
-    // Pause toggles ONLY ambient motion (breathing, engine vibration, dust drift)
-    // WITHOUT freezing scroll-driven assembly, morphing, or cursor spotlight!
     this.paused = Boolean(paused);
   }
 
@@ -866,7 +1131,7 @@ export class PointCloudScene {
       this.ambientTime += dt;
     }
 
-    // 1. Intro arc from loader ring into initial scroll state
+    // 1. Intro arc from loader ring
     if (this.isIntroRunning) {
       const t = (this.realTime - this.introStartTime) / this.introDuration;
       if (t >= 1.0) {
@@ -878,23 +1143,22 @@ export class PointCloudScene {
       this.bikeUniforms.uIntro.value = this.introProgress;
     }
 
-    // 2. Smooth scroll-driven exploded -> assembled state (never frozen by Pause!)
-    const asmRate = 1.0 - Math.exp(-dt * 10.5);
+    // 2. Smooth full-document scroll assembly (0.0 Hero -> 1.0 Contact)
+    const asmRate = 1.0 - Math.exp(-dt * 9.5);
     this.currentScrollAsm += (this.targetScrollAsm - this.currentScrollAsm) * asmRate;
     if (Math.abs(this.targetScrollAsm - this.currentScrollAsm) < 0.0004) {
       this.currentScrollAsm = this.targetScrollAsm;
     }
     this.bikeUniforms.uScrollAsm.value = this.currentScrollAsm;
 
-    // 3. Emit crisp trellis lock-in pulse at 75% assembly (re-arms on reverse scroll below 58%)
-    if (this.currentScrollAsm >= 0.75 && !this.lockPulseTriggered && !this.reducedMotion) {
+    // 3. Emit crisp trellis lock-in pulse at 90% full assembly (re-arms on reverse scroll below 75%)
+    if (this.currentScrollAsm >= 0.90 && !this.lockPulseTriggered && !this.reducedMotion) {
       this.lockPulseTriggered = true;
       this.lockPulseActive = true;
       this.lockPulseTime = this.realTime;
-    } else if (this.currentScrollAsm < 0.58) {
+    } else if (this.currentScrollAsm < 0.75) {
       this.lockPulseTriggered = false;
     }
-
     if (this.lockPulseActive) {
       const pt = (this.realTime - this.lockPulseTime) / this.lockPulseDuration;
       if (pt <= 1.0) {
@@ -905,19 +1169,17 @@ export class PointCloudScene {
       }
     }
 
-    // 4. Scroll velocity decay + damped spring physics for magnetic snap-back
-    const velDecay = Math.exp(-dt * 9.0);
-    this.targetScrollVel *= velDecay;
-    this.scrollVel += (this.targetScrollVel - this.scrollVel) * (1.0 - Math.exp(-dt * 16.0));
+    // 4. Scroll velocity & damped spring physics
+    this.targetScrollVel *= Math.exp(-dt * 9.0);
+    this.scrollVel += (this.targetScrollVel - this.scrollVel) * (1.0 - Math.exp(-dt * 15.0));
     this.bikeUniforms.uScrollVel.value = this.reducedMotion ? 0 : this.scrollVel;
 
-    // Damped harmonic spring (k=140, c=15)
     const force = (this.scrollVel * 0.9 - this.springDisp) * 140.0 - this.springVel * 15.0;
     this.springVel += force * dt;
     this.springDisp += this.springVel * dt;
     this.bikeUniforms.uSpringDisp.value = this.reducedMotion ? 0 : this.springDisp;
 
-    // 5. Smooth bike morph Z900 <-> Tiger 900 at CURRENT scroll state
+    // 5. Smooth bike morph Z900 <-> Tiger 900 at current scroll state
     if (Math.abs(this.currentMorph - this.targetMorph) > 0.0005) {
       const morphRate = 1.0 - Math.exp(-dt * 3.8);
       this.currentMorph += (this.targetMorph - this.currentMorph) * morphRate;
@@ -925,36 +1187,53 @@ export class PointCloudScene {
     }
     this.activeAccent.copy(this.accentZ900).lerp(this.accentTiger, this.currentMorph);
 
-    // 6. Subtle camera dolly-in & rotation as bike locks (75%-100% zooms into razor-sharp profile)
-    const zoomAsm = Math.min(Math.max(this.currentScrollAsm / 0.78, 0), 1);
-    const latePhase = Math.min(Math.max((this.currentScrollAsm - 0.75) / 0.25, 0), 1);
-    const targetZ = this.baseCamZ * (1.14 - 0.26 * zoomAsm) - latePhase * 0.35;
-    this.camera.position.z += (targetZ - this.camera.position.z) * Math.min(1, dt * 6.5);
+    // 6. Camera subtle dolly-in as assembly progresses (stays generously framed for all sections!)
+    const zoomAsm = Math.min(Math.max(this.currentScrollAsm / 0.85, 0), 1);
+    const targetZ = this.baseCamZ * (1.08 - 0.22 * zoomAsm);
+    this.camera.position.z += (targetZ - this.camera.position.z) * Math.min(1, dt * 6.0);
 
-    const idleYaw = this.reducedMotion || this.paused ? 0 : Math.sin(this.ambientTime * 0.30) * 0.032;
-    const idlePitch = this.reducedMotion || this.paused ? 0 : Math.cos(this.ambientTime * 0.24) * 0.015;
-    const phaseYaw = latePhase * 0.22; // sleek forward turn at 75%-100%
-    const rotEase = 1.0 - Math.exp(-dt * 9.0);
-    this.sculptureGroup.rotation.y += ((this.targetRotY + idleYaw + phaseYaw) - this.sculptureGroup.rotation.y) * rotEase;
-    this.sculptureGroup.rotation.x += ((this.targetRotX + idlePitch) - this.sculptureGroup.rotation.x) * rotEase;
+    // 7. Full 360° orbit: scroll-synced OR free drag with smooth inertia
+    const idleYaw = this.reducedMotion || this.paused || this.inspectMode ? 0 : Math.sin(this.ambientTime * 0.30) * 0.030;
+    const idlePitch = this.reducedMotion || this.paused || this.inspectMode ? 0 : Math.cos(this.ambientTime * 0.24) * 0.014;
 
-    // Gentle forward glide on release into About
-    const targetGroupX = latePhase * 0.14;
-    this.sculptureGroup.position.x += (targetGroupX - this.sculptureGroup.position.x) * Math.min(1, dt * 6.0);
+    if (this.inspectMode) {
+      if (!this.isDragging) {
+        this.dragYaw += this.dragVelYaw;
+        this.dragPitch = Math.max(-0.55, Math.min(1.05, this.dragPitch + this.dragVelPitch));
+        const damping = Math.exp(-dt * 5.2);
+        this.dragVelYaw *= damping;
+        this.dragVelPitch *= damping;
+      }
+      const rotEase = 1.0 - Math.exp(-dt * 18.0);
+      this.currentYaw += (this.dragYaw - this.currentYaw) * rotEase;
+      this.currentPitch += (this.dragPitch - this.currentPitch) * rotEase;
+    } else {
+      computeScrollOrbit(this.currentScrollAsm, this.orbitOut);
+      const nx = this.reducedMotion ? 0 : this.pointerNDC.x * 0.14;
+      const ny = this.reducedMotion ? 0 : this.pointerNDC.y * 0.07;
+      const rotEase = 1.0 - Math.exp(-dt * 6.5);
+      this.currentYaw += ((this.orbitOut.yaw + idleYaw + nx) - this.currentYaw) * rotEase;
+      this.currentPitch += ((this.orbitOut.pitch + idlePitch - ny) - this.currentPitch) * rotEase;
+    }
 
-    // 7. Ultra-responsive spotlight uniform (zero sluggish 1s delay!)
+    this.sculptureGroup.rotation.y = this.currentYaw;
+    this.sculptureGroup.rotation.x = this.currentPitch;
+
+    // 8. Responsive spotlight & tactile cursor hover reaction
     const lightRate = 1.0 - Math.exp(-dt * 24.0);
     this.currentLightPos.lerp(this.targetLightPos, lightRate);
     this.pointerActive += (this.targetPointerActive - this.pointerActive) * (1.0 - Math.exp(-dt * 14.0));
     this.bikeUniforms.uLightActive.value = this.reducedMotion ? 0 : this.pointerActive;
 
-    // 8. Smooth scroll fade past hero
-    const curFade = this.bikeUniforms.uScrollFade.value;
-    const nextFade = curFade + (this.scrollFade - curFade) * (1.0 - Math.exp(-dt * 10.0));
-    this.bikeUniforms.uScrollFade.value = nextFade;
+    const hoverRate = 1.0 - Math.exp(-dt * 18.0);
+    this.currentCursorLocal.lerp(this.targetCursorLocal, hoverRate);
+    this.currentCursorDir.lerp(this.targetCursorDir, 1.0 - Math.exp(-dt * 14.0));
+    this.targetCursorDir.multiplyScalar(Math.exp(-dt * 10.0));
+    this.cursorHover += (this.pointerActive - this.cursorHover) * (1.0 - Math.exp(-dt * 12.0));
+    this.bikeUniforms.uCursorHover.value = this.reducedMotion ? 0 : this.cursorHover;
+
     this.bikeUniforms.uTime.value = this.ambientTime;
 
-    // Optional external hooks running inside the single unified rAF loop
     if (this.onFrame) this.onFrame(dt, this.currentScrollAsm);
     if (this.onScrollProgress) this.onScrollProgress(this.currentScrollAsm);
 
@@ -966,12 +1245,18 @@ export class PointCloudScene {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this._onResize);
     window.removeEventListener('pointermove', this._onPointerMove);
+    window.removeEventListener('pointerdown', this._onPointerDown);
+    window.removeEventListener('pointerup', this._onPointerUp);
+    window.removeEventListener('pointercancel', this._onPointerUp);
+    window.removeEventListener('dblclick', this._onDblClick);
     document.removeEventListener('pointerleave', this._onPointerLeave);
     window.removeEventListener('scroll', this._onScroll);
     this.canvas.removeEventListener('webglcontextlost', this._onContextLost);
 
     this.bikePoints.geometry.dispose();
     this.bikePoints.material.dispose();
+    this.microPoints.geometry.dispose();
+    this.microPoints.material.dispose();
     this.wireLines.geometry.dispose();
     this.wireLines.material.dispose();
     this.guideLines.geometry.dispose();

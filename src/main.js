@@ -211,9 +211,9 @@ function boot() {
   const asmPctEl = document.getElementById('asm-pct');
   const btnZ900 = document.getElementById('btn-z900');
   const btnTiger = document.getElementById('btn-tiger');
+  const orbitBtn = document.getElementById('btn-360-toggle');
   const motionBtn = document.getElementById('btn-motion-toggle');
   const motionLabel = document.getElementById('motion-label');
-  const scrollCueBtn = document.getElementById('scroll-cue-btn');
 
   document.body.classList.add('is-loading');
   const ringDots = buildLoaderRing(ringSvg);
@@ -223,6 +223,7 @@ function boot() {
   let scene = null;
   let sceneReady = false;
   let isPaused = false;
+  let isInspect360 = false;
   let currentBike = 'z900';
   let lastPct = -1;
   let lastPhase = '';
@@ -236,11 +237,17 @@ function boot() {
       lastPct = pct;
       if (asmPctEl) asmPctEl.textContent = `${String(pct).padStart(2, '0')}%`;
     }
-    const phase = progress < 0.20
+    const phase = progress < 0.15
       ? 'Exploded View'
-      : progress < 0.75
-        ? 'Assembling'
-        : currentBike === 'tiger' ? 'Locked • 888cc' : 'Locked • 948cc';
+      : progress < 0.35
+        ? 'Frame & Engine'
+        : progress < 0.55
+          ? 'Tank & Tail'
+          : progress < 0.75
+            ? 'Chassis & Wheels'
+            : progress < 0.90
+              ? 'Micro-Parts'
+              : currentBike === 'tiger' ? 'Locked • 888cc' : 'Locked • 948cc';
     if (phase !== lastPhase) {
       lastPhase = phase;
       if (asmPhaseEl) asmPhaseEl.textContent = phase;
@@ -264,10 +271,12 @@ function boot() {
     sceneReady = true;
   }
 
-  // Update hint copy for reduced motion or touch pointers
+  // Update hint copy for 360° inspect, reduced motion, or touch pointers
   const updateHintCopy = () => {
     if (!hintTextEl) return;
-    if (reducedMotion) {
+    if (isInspect360) {
+      hintTextEl.textContent = 'Drag to rotate 360° • Double-click to reset';
+    } else if (reducedMotion) {
       hintTextEl.textContent = 'Reduced motion active';
     } else if (window.matchMedia('(pointer: coarse)').matches) {
       hintTextEl.textContent = 'Scroll to assemble';
@@ -281,7 +290,7 @@ function boot() {
   const selectBike = (mode) => {
     const next = mode === 'tiger' ? 'tiger' : 'z900';
     currentBike = next;
-    lastPhase = ''; // refresh locked displacement readout
+    lastPhase = '';
     document.documentElement.dataset.mode = next;
     btnZ900.classList.toggle('is-active', next === 'z900');
     btnZ900.setAttribute('aria-pressed', String(next === 'z900'));
@@ -294,27 +303,23 @@ function boot() {
   btnZ900.addEventListener('click', () => selectBike('z900'));
   btnTiger.addEventListener('click', () => selectBike('tiger'));
 
-  // Accessible pause / resume control — toggles ambient motion ONLY (scroll assembly stays live)
+  // Free manual 360° View toggle pill
+  orbitBtn?.addEventListener('click', () => {
+    isInspect360 = !isInspect360;
+    orbitBtn.classList.toggle('is-active', isInspect360);
+    orbitBtn.setAttribute('aria-pressed', String(isInspect360));
+    document.body.classList.toggle('is-inspect-360', isInspect360);
+    scene?.setInspectMode(isInspect360);
+    updateHintCopy();
+  });
+
+  // Accessible pause / resume control — toggles ambient motion ONLY
   motionBtn?.addEventListener('click', () => {
     isPaused = !isPaused;
     motionBtn.classList.toggle('is-paused', isPaused);
     motionBtn.setAttribute('aria-label', isPaused ? 'Resume ambient 3D motion' : 'Pause ambient 3D motion');
     if (motionLabel) motionLabel.textContent = isPaused ? 'Play' : 'Pause';
     scene?.setPaused(isPaused);
-  });
-
-  // Smooth "Scroll ↓" button: scrolls to locked assembled state first, then cleanly into About
-  scrollCueBtn?.addEventListener('click', (e) => {
-    const trackEl = document.getElementById('hero');
-    const aboutEl = document.getElementById('about');
-    if (!trackEl || !aboutEl) return;
-    const h = window.innerHeight || 1;
-    const maxTrack = Math.max(h * 0.9, trackEl.offsetHeight - h);
-    const progress = window.scrollY / maxTrack;
-    if (!reducedMotion && progress < 0.72) {
-      e.preventDefault();
-      window.scrollTo({ top: Math.round(maxTrack * 0.80), behavior: 'smooth' });
-    }
   });
 
   // React to live OS reduced-motion preference changes
