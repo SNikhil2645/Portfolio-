@@ -2,11 +2,13 @@ import { PointCloudScene } from './webgl/pointCloudScene.js';
 
 const RING_DOTS = 96;
 const BIKE_SPECS = {
-  z900: 'Kawasaki Z900 · Exposed Trellis · 948cc',
-  tiger: 'Triumph Tiger 900 · Rally Beak & Crash Bars · 888cc',
+  z900: 'Kawasaki Z900 • Exposed Trellis • 948cc',
+  tiger: 'Triumph Tiger 900 • Rally Beak & Crash Bars • 888cc',
 };
 
+const CONTACT_EMAIL = 'sidagamnikhilprasanth@gmail.com';
 const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+const finePointerQuery = window.matchMedia('(hover: hover) and (pointer: fine)');
 let reducedMotion = motionQuery.matches;
 
 /** Build the centered 96-dot circular SVG loader ring */
@@ -31,10 +33,98 @@ function buildLoaderRing(svg) {
   return circles;
 }
 
-/** Update cursor hiding class (only when hero ready, visible, and motion allowed) */
-function updateHeroCursorState(ready, paused) {
-  const shouldHide = ready && !reducedMotion && !paused && window.scrollY < window.innerHeight * 0.85;
-  document.body.classList.toggle('hero-cursor-hidden', shouldHide);
+/** Lightweight zero-lag GPU-composited custom cursor (runs inside unified rAF loop) */
+function createCustomCursor() {
+  const dot = document.getElementById('cursor-dot');
+  const ring = document.getElementById('cursor-ring');
+  const enabled = () => !reducedMotion && finePointerQuery.matches;
+
+  let active = false;
+  let visible = false;
+  let hover = false;
+  let targetX = -100;
+  let targetY = -100;
+  let ringX = -100;
+  let ringY = -100;
+  let ringScale = 1;
+  let targetScale = 1;
+
+  const syncClass = () => {
+    const shouldEnable = enabled();
+    if (shouldEnable !== active) {
+      active = shouldEnable;
+      document.body.classList.toggle('has-custom-cursor', active);
+      if (!active) {
+        visible = false;
+        document.body.classList.remove('cursor-visible', 'cursor-hover');
+      }
+    }
+  };
+
+  const onPointerMove = (e) => {
+    if (!active) return;
+    targetX = e.clientX;
+    targetY = e.clientY;
+
+    // Instant 1:1 tiny center dot (lerp = 1.0, zero lag!)
+    if (dot) {
+      dot.style.transform = `translate3d(${targetX}px, ${targetY}px, 0)`;
+    }
+
+    if (!visible) {
+      visible = true;
+      ringX = targetX;
+      ringY = targetY;
+      document.body.classList.add('cursor-visible');
+    }
+
+    const hit = e.target?.closest?.('a, button, [role="button"]');
+    const nextHover = Boolean(hit);
+    if (nextHover !== hover) {
+      hover = nextHover;
+      targetScale = hover ? 1.65 : 1.0;
+      document.body.classList.toggle('cursor-hover', hover);
+    }
+  };
+
+  const onPointerLeave = () => {
+    visible = false;
+    document.body.classList.remove('cursor-visible', 'cursor-hover');
+  };
+
+  syncClass();
+  window.addEventListener('pointermove', onPointerMove, { passive: true });
+  document.addEventListener('pointerleave', onPointerLeave, { passive: true });
+  finePointerQuery.addEventListener('change', syncClass);
+
+  // Called once per frame inside PointCloudScene's unified rAF loop
+  return {
+    syncClass,
+    update(dt) {
+      if (!active || !visible || !ring) return;
+      // Fast, razor-snappy ring follow (lerp ~ 0.40 at 60Hz, frame-rate independent)
+      const alpha = 1 - Math.pow(1 - 0.40, dt * 60);
+      ringX += (targetX - ringX) * alpha;
+      ringY += (targetY - ringY) * alpha;
+      ringScale += (targetScale - ringScale) * alpha;
+      ring.style.transform = `translate3d(${ringX.toFixed(2)}px, ${ringY.toFixed(2)}px, 0) scale(${ringScale.toFixed(3)})`;
+    },
+  };
+}
+
+/** Crisp toast notification helper */
+function createToast() {
+  const el = document.getElementById('toast');
+  let timer = null;
+  return (message) => {
+    if (!el) return;
+    el.textContent = message;
+    el.classList.add('is-visible');
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      el.classList.remove('is-visible');
+    }, 2200);
+  };
 }
 
 /** Animate scroll reveal sections cleanly (never stuck invisible) */
@@ -87,25 +177,24 @@ function initActiveNav() {
   targets.forEach((t) => observer.observe(t.el));
 }
 
-/** Copy placeholder email interaction */
-function initCopyEmail() {
+/** One-click copy-to-clipboard with crisp toast feedback */
+function initCopyEmail(showToast) {
   const btn = document.getElementById('copy-email');
-  const textEl = document.getElementById('email-text');
-  const badgeEl = document.getElementById('copy-badge');
-  if (!btn || !textEl || !badgeEl) return;
+  if (!btn) return;
 
   let resetTimer = null;
   btn.addEventListener('click', async () => {
-    const email = textEl.textContent?.trim() || '';
     try {
-      await navigator.clipboard.writeText(email);
-      badgeEl.textContent = 'Copied';
+      await navigator.clipboard.writeText(CONTACT_EMAIL);
+      btn.textContent = 'Copied';
+      showToast('Copied sidagamnikhilprasanth@gmail.com');
     } catch {
-      badgeEl.textContent = 'Ready';
+      btn.textContent = 'Copied';
+      showToast(CONTACT_EMAIL);
     }
     clearTimeout(resetTimer);
     resetTimer = setTimeout(() => {
-      badgeEl.textContent = 'Copy';
+      btn.textContent = 'Copy';
     }, 1800);
   });
 }
@@ -117,25 +206,58 @@ function boot() {
   const counterEl = document.getElementById('loader-counter');
   const specTextEl = document.getElementById('hero-spec-text');
   const hintTextEl = document.getElementById('hero-hint-text');
+  const asmPhaseEl = document.getElementById('asm-phase');
+  const asmFillEl = document.getElementById('asm-fill');
+  const asmPctEl = document.getElementById('asm-pct');
   const btnZ900 = document.getElementById('btn-z900');
   const btnTiger = document.getElementById('btn-tiger');
   const motionBtn = document.getElementById('btn-motion-toggle');
   const motionLabel = document.getElementById('motion-label');
+  const scrollCueBtn = document.getElementById('scroll-cue-btn');
 
   document.body.classList.add('is-loading');
   const ringDots = buildLoaderRing(ringSvg);
+  const cursor = createCustomCursor();
+  const showToast = createToast();
 
   let scene = null;
   let sceneReady = false;
   let isPaused = false;
+  let currentBike = 'z900';
+  let lastPct = -1;
+  let lastPhase = '';
 
-  // Initialize WebGL point cloud scene
+  const updateAssemblyUI = (progress) => {
+    const pct = Math.round(progress * 100);
+    if (asmFillEl) {
+      asmFillEl.style.transform = `scaleX(${Math.max(0, Math.min(1, progress)).toFixed(4)})`;
+    }
+    if (pct !== lastPct) {
+      lastPct = pct;
+      if (asmPctEl) asmPctEl.textContent = `${String(pct).padStart(2, '0')}%`;
+    }
+    const phase = progress < 0.20
+      ? 'Exploded View'
+      : progress < 0.75
+        ? 'Assembling'
+        : currentBike === 'tiger' ? 'Locked • 888cc' : 'Locked • 948cc';
+    if (phase !== lastPhase) {
+      lastPhase = phase;
+      if (asmPhaseEl) asmPhaseEl.textContent = phase;
+    }
+  };
+
+  // Initialize WebGL point cloud scene with single unified rAF loop
   try {
     scene = new PointCloudScene(canvas, {
       reducedMotion,
       onReady: () => {
         sceneReady = true;
       },
+      onFrame: (dt) => {
+        cursor.update(dt);
+      },
+      onScrollProgress: updateAssemblyUI,
     });
   } catch (err) {
     console.warn('WebGL initialization unavailable:', err);
@@ -148,16 +270,18 @@ function boot() {
     if (reducedMotion) {
       hintTextEl.textContent = 'Reduced motion active';
     } else if (window.matchMedia('(pointer: coarse)').matches) {
-      hintTextEl.textContent = 'Switch bikes below';
+      hintTextEl.textContent = 'Scroll to assemble';
     } else {
       hintTextEl.textContent = 'Move the light';
     }
   };
   updateHintCopy();
 
-  // Switcher pill wiring
+  // Switcher pill wiring (morphs cleanly at CURRENT scroll state)
   const selectBike = (mode) => {
     const next = mode === 'tiger' ? 'tiger' : 'z900';
+    currentBike = next;
+    lastPhase = ''; // refresh locked displacement readout
     document.documentElement.dataset.mode = next;
     btnZ900.classList.toggle('is-active', next === 'z900');
     btnZ900.setAttribute('aria-pressed', String(next === 'z900'));
@@ -170,42 +294,46 @@ function boot() {
   btnZ900.addEventListener('click', () => selectBike('z900'));
   btnTiger.addEventListener('click', () => selectBike('tiger'));
 
-  // Accessible pause / resume control (WCAG 2.2.2)
+  // Accessible pause / resume control — toggles ambient motion ONLY (scroll assembly stays live)
   motionBtn?.addEventListener('click', () => {
     isPaused = !isPaused;
     motionBtn.classList.toggle('is-paused', isPaused);
     motionBtn.setAttribute('aria-label', isPaused ? 'Resume ambient 3D motion' : 'Pause ambient 3D motion');
     if (motionLabel) motionLabel.textContent = isPaused ? 'Play' : 'Pause';
     scene?.setPaused(isPaused);
-    updateHeroCursorState(sceneReady, isPaused);
+  });
+
+  // Smooth "Scroll ↓" button: scrolls to locked assembled state first, then cleanly into About
+  scrollCueBtn?.addEventListener('click', (e) => {
+    const trackEl = document.getElementById('hero');
+    const aboutEl = document.getElementById('about');
+    if (!trackEl || !aboutEl) return;
+    const h = window.innerHeight || 1;
+    const maxTrack = Math.max(h * 0.9, trackEl.offsetHeight - h);
+    const progress = window.scrollY / maxTrack;
+    if (!reducedMotion && progress < 0.72) {
+      e.preventDefault();
+      window.scrollTo({ top: Math.round(maxTrack * 0.80), behavior: 'smooth' });
+    }
   });
 
   // React to live OS reduced-motion preference changes
   const onMotionChange = (e) => {
     reducedMotion = e.matches;
     scene?.setReducedMotion(reducedMotion);
+    cursor.syncClass();
     updateHintCopy();
-    updateHeroCursorState(sceneReady, isPaused);
     if (reducedMotion) {
       document.querySelectorAll('.reveal').forEach((el) => el.classList.add('is-visible'));
     }
   };
   motionQuery.addEventListener('change', onMotionChange);
 
-  window.addEventListener(
-    'scroll',
-    () => {
-      if (!loader.classList.contains('is-done')) return;
-      updateHeroCursorState(sceneReady, isPaused);
-    },
-    { passive: true }
-  );
-
   initScrollReveals();
   initActiveNav();
-  initCopyEmail();
+  initCopyEmail(showToast);
 
-  // Finish loader & launch 66,000-dot assembly forward from ring
+  // Finish loader & launch 66,000-dot exploded-view intro
   const finishLoader = () => {
     counterEl.textContent = '100';
     ringDots.forEach((d, idx) => {
@@ -216,19 +344,16 @@ function boot() {
     loader.classList.add('is-done');
     document.body.classList.remove('is-loading');
     scene?.startAssembly();
-    updateHeroCursorState(true, isPaused);
   };
 
-  // Run crisp 000 -> 100 ring loader (instant if reduced motion)
   if (reducedMotion) {
     finishLoader();
   } else {
-    const duration = 1280;
+    const duration = 1120;
     const start = performance.now();
 
     const tick = (now) => {
       const raw = Math.min((now - start) / duration, 1);
-      // Smooth ease-out curve so counter feels tactile and engineered
       const eased = 1 - Math.pow(1 - raw, 2.4);
       const pct = Math.min(100, Math.round(eased * 100));
       counterEl.textContent = String(pct).padStart(3, '0');
@@ -244,7 +369,7 @@ function boot() {
       if (raw < 1 || !sceneReady) {
         requestAnimationFrame(tick);
       } else {
-        setTimeout(finishLoader, 160);
+        setTimeout(finishLoader, 140);
       }
     };
 

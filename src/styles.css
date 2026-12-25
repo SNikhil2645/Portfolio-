@@ -14,14 +14,14 @@
   --color-border-strong: rgba(240, 229, 200, 0.24);
   --color-paper: #f0e5c8;
   --color-dots: #c9d4b8;
-  --color-z900: #69b83d;
-  --color-tiger: #c9a25b;
-  --color-muted: #848f78;
+  --color-z900: #4dff4d;
+  --color-tiger: #d8a350;
+  --color-muted: #8b967f;
 
   /* Dynamic active accent synced with 3D bike switcher */
   --accent: var(--color-z900);
-  --accent-soft: rgba(105, 184, 61, 0.14);
-  --accent-glow: rgba(105, 184, 61, 0.38);
+  --accent-soft: rgba(77, 255, 77, 0.12);
+  --accent-glow: rgba(77, 255, 77, 0.34);
 
   /* Typography */
   --font-logo: 'Instrument Serif', Georgia, serif;
@@ -42,8 +42,8 @@
 
 html[data-mode='tiger'] {
   --accent: var(--color-tiger);
-  --accent-soft: rgba(201, 162, 91, 0.14);
-  --accent-glow: rgba(201, 162, 91, 0.38);
+  --accent-soft: rgba(216, 163, 80, 0.14);
+  --accent-glow: rgba(216, 163, 80, 0.34);
 }
 
 /* Legacy WebKit scrollbar fallback */
@@ -136,14 +136,89 @@ button {
   transform: translateY(112px);
 }
 
-/* Hide default cursor over hero once ready (unless reduced motion) */
-body.hero-cursor-hidden .hero,
-body.hero-cursor-hidden .scene-canvas {
-  cursor: none;
+/* Hide native cursor on desktop when custom GPU cursor is active */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  body.has-custom-cursor,
+  body.has-custom-cursor :is(a, button, .switcher-btn, .motion-btn, .scroll-cue, .copy-badge) {
+    cursor: none;
+  }
 }
 
-body.hero-cursor-hidden .hero :is(a, button, .switcher, .motion-btn, .scroll-cue) {
-  cursor: pointer;
+/* Zero-lag GPU-composited custom cursor (no blur filters, no box-shadow repaints) */
+.cursor-dot,
+.cursor-ring {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 250;
+  pointer-events: none;
+  border-radius: 50%;
+  opacity: 0;
+  will-change: transform, opacity;
+  transform: translate3d(-100px, -100px, 0);
+  transition: opacity 0.18s ease;
+}
+
+.cursor-dot {
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  margin-top: -3px;
+  background-color: var(--accent);
+}
+
+.cursor-ring {
+  width: 28px;
+  height: 28px;
+  margin-left: -14px;
+  margin-top: -14px;
+  border: 1px solid rgba(240, 229, 200, 0.42);
+  transition: opacity 0.18s ease, border-color 0.2s ease, background-color 0.2s ease;
+}
+
+body.has-custom-cursor.cursor-visible .cursor-dot,
+body.has-custom-cursor.cursor-visible .cursor-ring {
+  opacity: 1;
+}
+
+body.has-custom-cursor.cursor-hover .cursor-ring {
+  border-color: var(--accent);
+  background-color: rgba(240, 229, 200, 0.06);
+}
+
+@media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .cursor-dot,
+  .cursor-ring {
+    display: none !important;
+  }
+}
+
+/* Crisp Toast Notification for Copy-to-Clipboard */
+.toast {
+  position: fixed;
+  bottom: 1.75rem;
+  left: 50%;
+  z-index: 220;
+  padding: 0.56rem 1.05rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--accent);
+  background: rgba(11, 13, 11, 0.90);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--color-paper);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(-50%, 14px, 0);
+  transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  white-space: nowrap;
+}
+
+.toast.is-visible {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0);
 }
 
 /* ============================================================================
@@ -328,6 +403,32 @@ body.hero-cursor-hidden .hero :is(a, button, .switcher, .motion-btn, .scroll-cue
   background: rgba(240, 229, 200, 0.08);
 }
 
+.header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.header-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(11, 13, 11, 0.48);
+  border: 1px solid var(--color-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--color-muted);
+  transition: border-color 0.22s ease, color 0.22s ease, background-color 0.22s ease;
+}
+
+.header-icon-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .header-gh {
   display: inline-flex;
   align-items: center;
@@ -361,12 +462,26 @@ body.hero-cursor-hidden .hero :is(a, button, .switcher, .motion-btn, .scroll-cue
 }
 
 /* ============================================================================
-   Hero Overlay (Full-Screen Interactive Centerpiece)
+   Sticky Scroll-Driven Hero Track (Exploded -> Assembled -> Release)
    ============================================================================ */
-.hero {
+.hero-track {
   position: relative;
   z-index: 10;
-  min-height: 100svh;
+  height: 270vh;
+  width: 100%;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-track {
+    height: 100svh;
+  }
+}
+
+.hero {
+  position: sticky;
+  top: 0;
+  height: 100svh;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -557,15 +672,22 @@ html[data-mode='tiger'] .switcher-thumb {
   opacity: 1;
 }
 
-/* Center Hint */
+/* Center Hint + Scroll Assembly Telemetry */
+.hero-center-telemetry {
+  justify-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+}
+
 .hero-hint {
   margin: 0;
-  justify-self: center;
   display: inline-flex;
   align-items: center;
   gap: 0.75rem;
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--color-muted);
@@ -573,9 +695,52 @@ html[data-mode='tiger'] .switcher-thumb {
 }
 
 .hint-line {
-  width: 24px;
+  width: 20px;
   height: 1px;
   background: var(--color-border-strong);
+}
+
+.asm-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+.asm-phase {
+  min-width: 98px;
+  text-align: right;
+  color: var(--color-dots);
+}
+
+.asm-rail {
+  position: relative;
+  width: 84px;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(240, 229, 200, 0.14);
+  overflow: hidden;
+}
+
+.asm-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: var(--accent);
+  will-change: transform;
+  transition: background-color 0.35s ease;
+}
+
+.asm-pct {
+  min-width: 30px;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  transition: color 0.35s ease;
 }
 
 /* Pause / Motion Button + Scroll Cue */
@@ -1123,33 +1288,43 @@ html[data-mode='tiger'] .switcher-thumb {
   text-align: right;
 }
 
-.pill-copy-btn {
+.pill-email-actions {
   display: inline-flex;
   align-items: center;
-  gap: 0.55rem;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  color: var(--color-dots);
-  cursor: pointer;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.pill-email-link {
+  color: var(--color-paper);
+  transition: color 0.2s ease;
+}
+
+.pill-email-link:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 .copy-badge {
-  padding: 0.18rem 0.5rem;
-  border-radius: 5px;
+  padding: 0.24rem 0.58rem;
+  border-radius: 6px;
   border: 1px solid var(--color-border);
+  background: rgba(240, 229, 200, 0.04);
+  font-family: var(--font-mono);
   font-size: 0.64rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--color-paper);
-  transition: border-color 0.2s ease, color 0.2s ease;
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
 }
 
-.pill-copy-btn:hover .copy-badge {
+.copy-badge:hover {
   border-color: var(--accent);
   color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .footer-meta {
@@ -1244,8 +1419,13 @@ html[data-mode='tiger'] .switcher-thumb {
     justify-self: center;
   }
 
-  .hero-hint {
+  .hero-center-telemetry {
     order: -1;
+  }
+
+  .asm-phase {
+    min-width: auto;
+    text-align: center;
   }
 
   .section-head {
@@ -1283,6 +1463,15 @@ html[data-mode='tiger'] .switcher-thumb {
 
   .pill-value {
     text-align: left;
+  }
+
+  .pill-email-actions {
+    justify-content: flex-start;
+  }
+
+  .header-icon-btn {
+    width: 30px;
+    height: 30px;
   }
 
   .footer-meta {

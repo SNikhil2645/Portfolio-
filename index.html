@@ -77,91 +77,129 @@
         <a href="#contact" class="nav-link">Contact</a>
       </nav>
 
-      <a
-        href="https://github.com/SNikhil2645"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="header-gh"
-        aria-label="GitHub Profile"
-      >
-        <span>GitHub</span>
-        <span class="arrow" aria-hidden="true">↗</span>
-      </a>
+      <div class="header-actions">
+        <a
+          href="mailto:sidagamnikhilprasanth@gmail.com"
+          class="header-icon-btn"
+          aria-label="Email Sidagam Nikhil Prasanth"
+          title="Email"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <path d="m3 7 9 6 9-6" />
+          </svg>
+        </a>
+        <a
+          href="https://linkedin.com/in/nikhil-prasanth-sidagam"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="header-icon-btn"
+          aria-label="LinkedIn Profile"
+          title="LinkedIn"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z" />
+            <rect x="2" y="9" width="4" height="12" />
+            <circle cx="4" cy="4" r="2" />
+          </svg>
+        </a>
+        <a
+          href="https://github.com/SNikhil2645"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="header-gh"
+          aria-label="GitHub Profile"
+        >
+          <span>GitHub</span>
+          <span class="arrow" aria-hidden="true">↗</span>
+        </a>
+      </div>
     </header>
 
     <main>
-      <!-- Full-screen Interactive Hero -->
-      <section id="hero" class="hero" aria-label="Interactive 3D portfolio hero">
-        <!-- Midline left & right editorial typography -->
-        <div class="hero-midline">
-          <div class="hero-left">
-            <h1 class="hero-name">Sidagam Nikhil Prasanth</h1>
-            <p class="hero-spec" id="hero-spec">
-              <span class="spec-dot" aria-hidden="true"></span>
-              <span id="hero-spec-text">Kawasaki Z900 · Exposed Trellis · 948cc</span>
-            </p>
-          </div>
+      <!-- Sticky Scroll-Driven Hero Track (0%-20% exploded, 20%-75% assemble, 75%-100% lock & release) -->
+      <section id="hero" class="hero-track" aria-label="Interactive 3D portfolio hero">
+        <div class="hero">
+          <!-- Midline left & right editorial typography -->
+          <div class="hero-midline">
+            <div class="hero-left">
+              <h1 class="hero-name">Sidagam Nikhil Prasanth</h1>
+              <p class="hero-spec" id="hero-spec">
+                <span class="spec-dot" aria-hidden="true"></span>
+                <span id="hero-spec-text">Kawasaki Z900 • Exposed Trellis • 948cc</span>
+              </p>
+            </div>
 
-          <div class="hero-right">
-            <p class="hero-tagline">BCA Student • Builder • Operations</p>
-            <p class="hero-sub">Rajahmundry · Full-Stack, AI &amp; Data</p>
-          </div>
-        </div>
-
-        <!-- Bottom bar: bike switcher pill (left), hint (center), motion toggle / scroll cue (right) -->
-        <div class="hero-bottom">
-          <div class="hero-controls-left">
-            <div class="switcher" role="group" aria-label="Switch 3D motorcycle sculpture">
-              <span class="switcher-thumb" aria-hidden="true"></span>
-              <button
-                type="button"
-                id="btn-z900"
-                class="switcher-btn is-active"
-                aria-pressed="true"
-                data-bike="z900"
-              >
-                <span class="btn-indicator" aria-hidden="true"></span>
-                <span>Z900</span>
-              </button>
-              <button
-                type="button"
-                id="btn-tiger"
-                class="switcher-btn"
-                aria-pressed="false"
-                data-bike="tiger"
-              >
-                <span class="btn-indicator" aria-hidden="true"></span>
-                <span>Tiger 900</span>
-              </button>
+            <div class="hero-right">
+              <p class="hero-tagline">BCA Student • Builder • Operations</p>
+              <p class="hero-sub">Rajahmundry • Full-Stack, AI &amp; Data</p>
             </div>
           </div>
 
-          <p class="hero-hint" aria-hidden="true">
-            <span class="hint-line"></span>
-            <span id="hero-hint-text">Move the light</span>
-            <span class="hint-line"></span>
-          </p>
+          <!-- Bottom bar: bike switcher pill (left), assembly telemetry/hint (center), motion toggle / scroll cue (right) -->
+          <div class="hero-bottom">
+            <div class="hero-controls-left">
+              <div class="switcher" role="group" aria-label="Switch 3D motorcycle sculpture">
+                <span class="switcher-thumb" aria-hidden="true"></span>
+                <button
+                  type="button"
+                  id="btn-z900"
+                  class="switcher-btn is-active"
+                  aria-pressed="true"
+                  data-bike="z900"
+                >
+                  <span class="btn-indicator" aria-hidden="true"></span>
+                  <span>Z900</span>
+                </button>
+                <button
+                  type="button"
+                  id="btn-tiger"
+                  class="switcher-btn"
+                  aria-pressed="false"
+                  data-bike="tiger"
+                >
+                  <span class="btn-indicator" aria-hidden="true"></span>
+                  <span>Tiger 900</span>
+                </button>
+              </div>
+            </div>
 
-          <div class="hero-controls-right">
-            <button
-              type="button"
-              id="btn-motion-toggle"
-              class="motion-btn"
-              aria-label="Pause ambient 3D motion"
-            >
-              <svg class="motion-icon icon-pause" width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-                <rect x="2" y="2" width="2.8" height="8" rx="0.8" />
-                <rect x="7.2" y="2" width="2.8" height="8" rx="0.8" />
-              </svg>
-              <svg class="motion-icon icon-play" width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-                <path d="M3 2.1L10 6L3 9.9V2.1Z" />
-              </svg>
-              <span id="motion-label">Pause</span>
-            </button>
-            <a href="#about" class="scroll-cue" aria-label="Scroll to About section">
-              <span>Scroll</span>
-              <span class="scroll-arrow" aria-hidden="true">↓</span>
-            </a>
+            <div class="hero-center-telemetry" aria-hidden="true">
+              <p class="hero-hint">
+                <span class="hint-line"></span>
+                <span id="hero-hint-text">Move the light</span>
+                <span class="hint-line"></span>
+              </p>
+              <div class="asm-progress">
+                <span class="asm-phase" id="asm-phase">Exploded View</span>
+                <div class="asm-rail">
+                  <span class="asm-fill" id="asm-fill"></span>
+                </div>
+                <span class="asm-pct" id="asm-pct">00%</span>
+              </div>
+            </div>
+
+            <div class="hero-controls-right">
+              <button
+                type="button"
+                id="btn-motion-toggle"
+                class="motion-btn"
+                aria-label="Pause ambient 3D motion"
+              >
+                <svg class="motion-icon icon-pause" width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                  <rect x="2" y="2" width="2.8" height="8" rx="0.8" />
+                  <rect x="7.2" y="2" width="2.8" height="8" rx="0.8" />
+                </svg>
+                <svg class="motion-icon icon-play" width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                  <path d="M3 2.1L10 6L3 9.9V2.1Z" />
+                </svg>
+                <span id="motion-label">Pause</span>
+              </button>
+              <a href="#about" id="scroll-cue-btn" class="scroll-cue" aria-label="Scroll to assemble and view About section">
+                <span>Scroll</span>
+                <span class="scroll-arrow" aria-hidden="true">↓</span>
+              </a>
+            </div>
           </div>
         </div>
       </section>
@@ -547,31 +585,56 @@
                 <span class="pill-value">github.com/SNikhil2645 ↗</span>
               </a>
 
-              <div class="contact-pill is-placeholder" aria-label="Email placeholder">
-                <span class="pill-label">Email (placeholder)</span>
-                <button type="button" id="copy-email" class="pill-copy-btn">
-                  <span id="email-text">your.email@example.com</span>
-                  <span class="copy-badge" id="copy-badge">Copy</span>
-                </button>
+              <div class="contact-pill contact-pill-email">
+                <span class="pill-label">Email</span>
+                <div class="pill-email-actions">
+                  <a
+                    href="mailto:sidagamnikhilprasanth@gmail.com"
+                    id="email-link"
+                    class="pill-value pill-email-link"
+                  >
+                    sidagamnikhilprasanth@gmail.com
+                  </a>
+                  <button
+                    type="button"
+                    id="copy-email"
+                    class="copy-badge"
+                    aria-label="Copy email address"
+                  >
+                    Copy
+                  </button>
+                </div>
               </div>
 
-              <div class="contact-pill is-placeholder" aria-label="LinkedIn placeholder">
-                <span class="pill-label">LinkedIn (placeholder)</span>
-                <span class="pill-value muted">linkedin.com/in/your-profile</span>
-              </div>
+              <a
+                href="https://linkedin.com/in/nikhil-prasanth-sidagam"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="contact-pill is-primary"
+              >
+                <span class="pill-label">LinkedIn</span>
+                <span class="pill-value">linkedin.com/in/nikhil-prasanth-sidagam ↗</span>
+              </a>
             </div>
           </div>
 
           <div class="footer-meta">
             <span class="wordmark footer-logo">Nikhil.</span>
             <p class="footer-note">
-              Sidagam Nikhil Prasanth · 66,000 procedural WebGL dots · Z900 &amp; Tiger 900
+              Sidagam Nikhil Prasanth • BCA Student • Builder • Operations • Rajahmundry
             </p>
             <a href="#hero" class="back-top">Back to top ↑</a>
           </div>
         </footer>
       </div>
     </main>
+
+    <!-- Zero-lag GPU-composited custom cursor (hidden on touch/reduced-motion) -->
+    <div id="cursor-dot" class="cursor-dot" aria-hidden="true"></div>
+    <div id="cursor-ring" class="cursor-ring" aria-hidden="true"></div>
+
+    <!-- Crisp copy-to-clipboard toast notification -->
+    <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
     <script type="module" src="/src/main.js"></script>
   </body>
