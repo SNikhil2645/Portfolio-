@@ -1,6 +1,24 @@
 import { PointCloudScene } from './webgl/pointCloudScene.js';
 
-const RING_DOTS = 96;
+// Always open on the Hero landing page (never restore stale scroll position)
+if ('scrollRestoration' in history) {
+  history.scrollRestoration = 'manual';
+}
+
+function forceScrollTop() {
+  window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+  document.querySelectorAll('.floating-nav .nav-link').forEach((l) => l.classList.remove('is-active'));
+}
+
+if (window.location.hash && window.location.hash !== '#hero') {
+  history.replaceState(null, '', window.location.pathname + window.location.search);
+}
+forceScrollTop();
+
+const MAX_SPEED = 299;
+const GAUGE_ARC_LEN = 518.36; // 270° of r=110 circle
 const BIKE_SPECS = {
   z900: 'Kawasaki Z900 • Exposed Trellis • 948cc',
   tiger: 'Triumph Tiger 900 • Rally Beak & Crash Bars • 888cc',
@@ -11,26 +29,50 @@ const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 const finePointerQuery = window.matchMedia('(hover: hover) and (pointer: fine)');
 let reducedMotion = motionQuery.matches;
 
-/** Build the centered 96-dot circular SVG loader ring */
-function buildLoaderRing(svg) {
+/** Build fine radial ticks (0–12k RPM with redline zone) for the 270° instrument cluster */
+function buildSpeedometerTicks(group) {
+  if (!group) return { ticks: [], labels: [] };
   const ns = 'http://www.w3.org/2000/svg';
-  const cx = 120;
-  const cy = 120;
-  const radius = 104;
-  const circles = [];
+  const cx = 160;
+  const cy = 160;
+  const totalTicks = 48; // 0..12 in 0.25 increments
+  const ticks = [];
+  const labels = [];
 
-  for (let i = 0; i < RING_DOTS; i++) {
-    const angle = (i / RING_DOTS) * Math.PI * 2 - Math.PI / 2;
-    const x = cx + Math.cos(angle) * radius;
-    const y = cy + Math.sin(angle) * radius;
-    const dot = document.createElementNS(ns, 'circle');
-    dot.setAttribute('cx', x.toFixed(2));
-    dot.setAttribute('cy', y.toFixed(2));
-    dot.setAttribute('r', i % 8 === 0 ? '2.35' : '1.45');
-    svg.appendChild(dot);
-    circles.push(dot);
+  for (let i = 0; i <= totalTicks; i++) {
+    const t = i / totalTicks;
+    const deg = -135 + t * 270;
+    const rad = (deg * Math.PI) / 180;
+    const sin = Math.sin(rad);
+    const cos = Math.cos(rad);
+    const isMajor = i % 4 === 0;
+    const isMid = i % 2 === 0;
+    const isRedline = t >= 0.82;
+
+    const rOut = 136;
+    const rIn = isMajor ? 120 : (isMid ? 125 : 129);
+    const line = document.createElementNS(ns, 'line');
+    line.setAttribute('x1', (cx + sin * rIn).toFixed(2));
+    line.setAttribute('y1', (cy - cos * rIn).toFixed(2));
+    line.setAttribute('x2', (cx + sin * rOut).toFixed(2));
+    line.setAttribute('y2', (cy - cos * rOut).toFixed(2));
+    line.setAttribute('stroke-width', isMajor ? '2.4' : (isMid ? '1.4' : '1'));
+    line.setAttribute('class', `speedo-tick${isRedline ? ' is-redline' : ''}`);
+    group.appendChild(line);
+    ticks.push({ el: line, t });
+
+    if (isMajor && i % 8 === 0) {
+      const rTxt = 100;
+      const txt = document.createElementNS(ns, 'text');
+      txt.setAttribute('x', (cx + sin * rTxt).toFixed(2));
+      txt.setAttribute('y', (cy - cos * rTxt).toFixed(2));
+      txt.setAttribute('class', `speedo-rpm-num${isRedline ? ' is-redline' : ''}`);
+      txt.textContent = String(i / 4);
+      group.appendChild(txt);
+      labels.push({ el: txt, t });
+    }
   }
-  return circles;
+  return { ticks, labels };
 }
 
 /** Lightweight zero-lag GPU-composited custom cursor (runs inside unified rAF loop) */
@@ -202,8 +244,12 @@ function initCopyEmail(showToast) {
 function boot() {
   const canvas = document.getElementById('scene-canvas');
   const loader = document.getElementById('loader');
-  const ringSvg = document.getElementById('loader-ring');
+  const ticksGroup = document.getElementById('speedo-ticks');
+  const arcFillEl = document.getElementById('speedo-arc-fill');
+  const needleEl = document.getElementById('speedo-needle');
   const counterEl = document.getElementById('loader-counter');
+  const gearEl = document.getElementById('speedo-gear');
+  const statusEl = document.getElementById('speedo-status');
   const specTextEl = document.getElementById('hero-spec-text');
   const hintTextEl = document.getElementById('hero-hint-text');
   const asmPhaseEl = document.getElementById('asm-phase');
@@ -215,8 +261,9 @@ function boot() {
   const motionBtn = document.getElementById('btn-motion-toggle');
   const motionLabel = document.getElementById('motion-label');
 
+  document.documentElement.classList.add('is-loading');
   document.body.classList.add('is-loading');
-  const ringDots = buildLoaderRing(ringSvg);
+  const gauge = buildSpeedometerTicks(ticksGroup);
   const cursor = createCustomCursor();
   const showToast = createToast();
 
@@ -338,43 +385,81 @@ function boot() {
   initActiveNav();
   initCopyEmail(showToast);
 
-  // Finish loader & launch 66,000-dot exploded-view intro
-  const finishLoader = () => {
-    counterEl.textContent = '100';
-    ringDots.forEach((d, idx) => {
-      d.classList.add('is-lit');
-      if (idx % 12 === 0) d.classList.add('is-accent');
-    });
+  // Enforce landing-page top position across initial boot, load, and bfcache restore
+  forceScrollTop();
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted || window.scrollY > 0) {
+      forceScrollTop();
+      scene?._computeScrollTarget?.();
+    }
+  });
+  window.addEventListener('load', () => {
+    if (!window.location.hash || window.location.hash === '#hero') {
+      forceScrollTop();
+      scene?._computeScrollTarget?.();
+    }
+  }, { once: true });
 
-    loader.classList.add('is-done');
-    document.body.classList.remove('is-loading');
-    scene?.startAssembly();
+  // Helper to update needle, sweeping arc, digital speed (0–299 KM/H), ticks & redline state
+  const applyGaugeProgress = (p) => {
+    const clamped = Math.max(0, Math.min(1, p));
+    const deg = -135 + clamped * 270;
+    if (needleEl) needleEl.style.transform = `rotate(${deg.toFixed(2)}deg)`;
+    if (arcFillEl) arcFillEl.setAttribute('stroke-dashoffset', (GAUGE_ARC_LEN * (1 - Math.min(clamped, 0.82))).toFixed(2));
+    if (counterEl) counterEl.textContent = String(Math.round(clamped * MAX_SPEED));
+    loader.classList.toggle('is-redline', clamped >= 0.82);
+
+    for (let i = 0; i < gauge.ticks.length; i++) {
+      gauge.ticks[i].el.classList.toggle('is-lit', gauge.ticks[i].t <= clamped + 0.005);
+    }
+    for (let i = 0; i < gauge.labels.length; i++) {
+      gauge.labels[i].el.classList.toggle('is-lit', gauge.labels[i].t <= clamped + 0.005);
+    }
+  };
+
+  // Finish loader: brief crisp peak pulse at 299 KM/H & Gear N -> 1, then unlock strictly at scrollY = 0
+  const finishLoader = () => {
+    applyGaugeProgress(1.0);
+    if (gearEl) {
+      gearEl.textContent = '1';
+      gearEl.classList.add('is-ready');
+    }
+    if (statusEl) statusEl.textContent = 'SYSTEM READY';
+    loader.classList.add('is-peak');
+    forceScrollTop();
+
+    const release = () => {
+      loader.classList.add('is-done');
+      document.documentElement.classList.remove('is-loading');
+      document.body.classList.remove('is-loading');
+      forceScrollTop();
+      scene?._computeScrollTarget?.();
+      scene?.startAssembly();
+    };
+
+    if (reducedMotion) {
+      release();
+    } else {
+      setTimeout(release, 280);
+    }
   };
 
   if (reducedMotion) {
     finishLoader();
   } else {
-    const duration = 1120;
+    const duration = 1450;
     const start = performance.now();
 
     const tick = (now) => {
       const raw = Math.min((now - start) / duration, 1);
-      const eased = 1 - Math.pow(1 - raw, 2.4);
-      const pct = Math.min(100, Math.round(eased * 100));
-      counterEl.textContent = String(pct).padStart(3, '0');
-
-      const litCount = Math.floor(eased * RING_DOTS);
-      for (let i = 0; i < litCount; i++) {
-        ringDots[i].classList.add('is-lit');
-        if (i === litCount - 1 || i % 16 === 0) {
-          ringDots[i].classList.add('is-accent');
-        }
-      }
+      // Tactile throttle acceleration curve from 0 -> 299 KM/H
+      const eased = 1 - Math.pow(1 - raw, 2.65);
+      applyGaugeProgress(eased);
 
       if (raw < 1 || !sceneReady) {
         requestAnimationFrame(tick);
       } else {
-        setTimeout(finishLoader, 140);
+        finishLoader();
       }
     };
 

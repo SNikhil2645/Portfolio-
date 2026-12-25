@@ -20,6 +20,15 @@
     />
 
     <link rel="stylesheet" href="/src/styles.css" />
+    <script>
+      if ('scrollRestoration' in history) {
+        history.scrollRestoration = 'manual';
+      }
+      if (window.location.hash && window.location.hash !== '#hero') {
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+      window.scrollTo(0, 0);
+    </script>
   </head>
   <body>
     <a class="skip-link" href="#about">Skip to content</a>
@@ -41,26 +50,88 @@
       <rect width="100%" height="100%" filter="url(#film-grain)" />
     </svg>
 
-    <!-- Loader: 96-dot circular SVG ring + tabular counter (000–100) + label -->
+    <!-- Loader: Realistic Z900 270° Speedometer / RPM Gauge Preloader -->
     <div
       id="loader"
       class="loader"
       role="status"
       aria-live="polite"
-      aria-label="Loading 66,000 dots"
+      aria-label="Z900 System Check"
     >
-      <div class="loader-ring-wrap">
+      <div class="speedo-wrap" id="speedo-wrap">
         <svg
-          id="loader-ring"
-          class="loader-ring"
-          viewBox="0 0 240 240"
-          width="240"
-          height="240"
+          id="speedo-svg"
+          class="speedo-svg"
+          viewBox="0 0 320 320"
+          width="320"
+          height="320"
           aria-hidden="true"
-        ></svg>
-        <div class="loader-center">
-          <span id="loader-counter" class="loader-counter">000</span>
-          <span class="loader-label">66,000 dots</span>
+        >
+          <!-- Subtle outer instrument bezel -->
+          <circle class="speedo-bezel" cx="160" cy="160" r="148" />
+          <circle class="speedo-inner-ring" cx="160" cy="160" r="96" />
+
+          <!-- 270° sweep arcs (rotated so -135° bottom-left starts cleanly) -->
+          <g transform="rotate(135 160 160)">
+            <circle
+              class="speedo-arc-track"
+              cx="160"
+              cy="160"
+              r="110"
+              stroke-dasharray="518.36 691.15"
+            />
+            <circle
+              class="speedo-arc-redline"
+              cx="160"
+              cy="160"
+              r="110"
+              stroke-dasharray="93.30 691.15"
+              stroke-dashoffset="-425.06"
+            />
+            <circle
+              id="speedo-arc-fill"
+              class="speedo-arc-fill"
+              cx="160"
+              cy="160"
+              r="110"
+              stroke-dasharray="518.36 691.15"
+              stroke-dashoffset="518.36"
+            />
+            <circle
+              id="speedo-arc-redfill"
+              class="speedo-arc-redfill"
+              cx="160"
+              cy="160"
+              r="110"
+              stroke-dasharray="93.30 691.15"
+              stroke-dashoffset="-425.06"
+            />
+          </g>
+
+          <!-- Generated radial ticks & RPM labels -->
+          <g id="speedo-ticks"></g>
+
+          <!-- Center cap ring -->
+          <circle class="speedo-hub" cx="160" cy="160" r="12" />
+        </svg>
+
+        <!-- GPU-accelerated glowing needle (rotated via transform: rotate(...)deg) -->
+        <div id="speedo-needle" class="speedo-needle" aria-hidden="true">
+          <span class="needle-blade"></span>
+          <span class="needle-cap"></span>
+        </div>
+
+        <!-- Centered digital speed readout, gear indicator & minimal label -->
+        <div class="speedo-readout">
+          <div class="speedo-gear-wrap">
+            <span class="speedo-gear-label">GEAR</span>
+            <span id="speedo-gear" class="speedo-gear">N</span>
+          </div>
+          <div class="speedo-speed-stack">
+            <span id="loader-counter" class="speedo-speed">0</span>
+            <span class="speedo-unit">KM/H</span>
+          </div>
+          <span id="speedo-status" class="speedo-status">Z900 • SYSTEM CHECK</span>
         </div>
       </div>
     </div>
